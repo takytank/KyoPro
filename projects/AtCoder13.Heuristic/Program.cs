@@ -27,6 +27,8 @@ public class Program
 						//$"N={input.N:d2}",
 						$"loop={info.Loop:d8}",
 						$"up={info.Up:d4}",
+						$"T={info.T:d5}",
+						$"E={info.E:d4}",
 						$"score={info.Score:d5}",
 						$"elapsed={info.Elapsed:d4}",
 					};
@@ -47,16 +49,18 @@ public class Program
 		Run(int caseNumber)
 	{
 		var (isLocal, sw, rnd) = HeuristicHelper.Initialize();
-		using var io = HeuristicHelper.CreateIO(@$"D:\kyopro\AtCoder\AHC070\tools\in\", caseNumber);
+		using var io = HeuristicHelper.CreateIO(@$"D:\kyopro\AtCoder\AHC074\tools\in\", caseNumber);
 
 		var input = new Input(io, isLocal);
 		var info = new Information();
 
-		var best = DoPlan0(isLocal, sw, rnd, input, info);
+		var best = DoPlan1(isLocal, sw, rnd, input, info);
 
 		input.Output(best);
 		if (isLocal) {
 			info.Score = best.CalculateScore();
+			info.E = best.Error;
+			info.T = best.Ops.Count;
 		}
 
 		info.Elapsed = sw.ElapsedMilliseconds;
@@ -64,9 +68,52 @@ public class Program
 		return (input, info);
 	}
 
-	static State DoPlan0(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	static State DoPlan1(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
 	{
 		var state = new State(isLocal, input);
+
+		int n = input.N;
+		int k = input.K;
+		var papers = new string[input.K];
+		for (int i = 0; i < k; i++) {
+			papers[i] = new string('.', n);
+		}
+
+		for (int i = 0; i < n; i++) {
+			var temp = new char[n].Fill('.');
+			temp[i] = '0';
+			papers[i] = new string(temp);
+			temp[i] = '1';
+			papers[i + n] = new string(temp);
+		}
+
+		state.Initialize(papers);
+
+		for (int turn = 0; turn < input.R; turn++) {
+			int a = input.InputOrder();
+
+			var tag = input.A[a];
+			for (int i = 0; i < n; i++) {
+				for (int j = 0; j < k; j++) {
+					if (state.Papers[j].p[i] != '.') {
+						if (state.Papers[j].p[i] == tag[i]) {
+						} else {
+							for (int j2 = j + 1; j2 < k; j2++) {
+								if (state.Papers[j2].p[i] != '.') {
+									state.DoOne((state.Papers[j].i, j, j2));
+
+									break;
+								}
+							}
+						}
+
+						break;
+					}
+				}
+			}
+
+			state.Check(a);
+		}
 
 		return state;
 	}
@@ -77,15 +124,75 @@ public class State
 	private readonly bool _isLocal;
 	private readonly Input _input;
 
+	private List<(int k, int i, int d)> _tempOP = [];
+
+	public List<(string p, int i)> Papers { get; private set; } = [];
+	public List<(int k, int i, int d)> Ops { get; private set; } = [];
+	public int Error { get; private set; } = 0;
+
 	public State(bool isLocal, Input input)
 	{
 		_isLocal = isLocal;
 		_input = input;
 	}
 
+	public void Initialize(string[] papers)
+	{
+		int i = 0;
+		foreach (var p in papers) {
+			Papers.Add((p, i));
+			++i;
+		}
+
+		_input.OutputPaper(papers);
+	}
+
+	public void DoOne((int k, int i, int d) op)
+	{
+		var (_, i, d) = op;
+		// TODO 後で高速化
+		var temp = Papers[i];
+		Papers.RemoveAt(i);
+		Papers.Insert(d, temp);
+
+		_tempOP.Add(op);
+	}
+
+	public void Check(int a)
+	{
+		var tag = _input.A[a];
+		int n = _input.N;
+		var cur = new char[n].Fill('0');
+		for (int i = 0; i < n; i++) {
+			for (int j = 0; j < _input.K; j++) {
+				if (Papers[j].p[i] != '.') {
+					cur[i] = Papers[j].p[i];
+					break;
+				}
+			}
+		}
+
+		bool ok = true;
+		for (int i = 0; i < n; i++) {
+			if (tag[i] != cur[i]) {
+				ok = false;
+				break;
+			}
+		}
+
+		if (ok == false) {
+			++Error;
+		}
+
+		Ops.AddRange(_tempOP);
+		_input.OutputOp(_tempOP);
+
+		_tempOP.Clear();
+	}
+
 	public long CalculateScore()
 	{
-		long score = 0;
+		long score = 2 * _input.K * Error + Ops.Count;
 		return score;
 	}
 }
@@ -98,6 +205,8 @@ public class Information
 	public int Up { get; set; } = 0;
 	public long Elapsed { get; set; } = 0;
 
+	public int E { get; set; } = 0;
+	public int T { get; set; } = 0;
 }
 
 public class Input
@@ -105,10 +214,45 @@ public class Input
 	private readonly IOManager _io;
 	private readonly bool _isLocal;
 
+	public int N { get; }
+	public int K { get; }
+	public int P { get; }
+	public int R { get; }
+	public string[] A { get; }
+
+	public List<int> Orders { get; }
+
 	public Input(IOManager io, bool isLocal)
 	{
 		_io = io;
 		_isLocal = isLocal;
+		(N, K, P, R) = io.Int4();
+		A = io.ArrayString(P);
+		Orders = [];
+	}
+
+	public void OutputPaper(string[] papers)
+	{
+		_io.JoinNL(papers);
+		_io.Flush();
+	}
+
+	public int InputOrder()
+	{
+		int ar = _io.Int();
+		Orders.Add(ar);
+		return ar;
+	}
+
+	public void OutputOp(List<(int k, int i, int d)> ops)
+	{
+		int m = ops.Count;
+		_io.WriteLine(m);
+		foreach (var (k, _, d) in ops) {
+			_io.WriteLine($"{k} {d}");
+		}
+
+		_io.Flush();
 	}
 
 	public void Output(State state)
