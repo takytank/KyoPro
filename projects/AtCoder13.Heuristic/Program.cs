@@ -16,7 +16,7 @@ public class Program
 	{
 		HeuristicHelper.RunCases(
 			localTestCaseRunCount: 100,
-			judgePreTestCaseCount: 150,
+			judgePreTestCaseCount: 50,
 			isParallel: false,
 			i => Run(i),
 			(locker, i, ret) => {
@@ -114,6 +114,126 @@ public class Program
 
 			state.Check(a);
 		}
+
+		return state;
+	}
+
+	static State DoPlan2(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	{
+		var state = new State(isLocal, input);
+
+		int n = input.N;
+		int k = input.K;
+		int p = input.P;
+		var papers = new string[input.K];
+		for (int i = 0; i < k; i++) {
+			papers[i] = new string('.', n);
+		}
+
+		for (int i = 0; i < n; i += 2) {
+			int sc = 0;
+			int dc = 0;
+			for (int j = 0; j < p; j++) {
+				if (input.A[j][i] == input.A[j][i + 1]) {
+					++sc;
+				} else {
+					++dc;
+				}
+			}
+
+			if (sc >= dc) {
+				var temp = new char[n].Fill('.');
+				temp[i] = '0';
+				temp[i + 1] = '0';
+				papers[i * 3] = new string(temp);
+
+				temp[i] = '1';
+				temp[i + 1] = '.';
+				papers[i * 3 + 1] = new string(temp);
+
+				temp[i] = '.';
+				temp[i + 1] = '1';
+				papers[i * 3 + 2] = new string(temp);
+			} else {
+				var temp = new char[n].Fill('.');
+				temp[i] = '0';
+				temp[i + 1] = '1';
+				papers[i * 3] = new string(temp);
+
+				temp[i] = '1';
+				temp[i + 1] = '.';
+				papers[i * 3 + 1] = new string(temp);
+
+				temp[i] = '.';
+				temp[i + 1] = '0';
+				papers[i * 3 + 2] = new string(temp);
+			}
+		}
+
+		state.Initialize(papers);
+
+		var moves = new List<List<(int i, int d)>> {
+			new List<(int i, int d)>(){ },
+			new List<(int i, int d)>(){ (0, 1) },
+			new List<(int i, int d)>(){ (0, 2) },
+			new List<(int i, int d)>(){ (1, 2) },
+			new List<(int i, int d)>(){ (0, 2), (0, 2)},
+			new List<(int i, int d)>(){ (0, 2), (0, 1)},
+		};
+
+		var counts = new int[moves.Count];
+		for (int turn = 0; turn < input.R; turn++) {
+			int a = input.InputOrder();
+
+			var tag = input.A[a];
+			for (int i = 0; i < n; i += 2) {
+				int j0 = i * 3;
+				int j1 = i * 3 + 1;
+				int j2 = i * 3 + 2;
+
+				int mtag = 0;
+				for (int mi = 0; mi < moves.Count; mi++) {
+					var move = moves[mi];
+					var ss = new List<string>() { state.Papers[j0].p, state.Papers[j1].p, state.Papers[j2].p };
+					foreach (var (ii, d) in move) {
+						var pap = ss[ii];
+						ss.RemoveAt(ii);
+						ss.Insert(d, pap);
+					}
+
+					bool ok2 = true;
+					for (int io = 0; io < 2; io++) {
+						for (int j = 0; j < 3; j++) {
+							if (ss[j][i + io] == '.') {
+								continue;
+							} else {
+								if (ss[j][i + io] != tag[i + io]) {
+									ok2 = false;
+								}
+
+								break;
+							}
+						}
+					}
+
+					if (ok2) {
+						mtag = mi;
+						break;
+					}
+				}
+
+				counts[mtag] += 1;
+
+				foreach (var (ii, d) in moves[mtag]) {
+					int j = i * 3 + ii;
+					int jj = d + i * 3;
+					state.DoOne((state.Papers[j].i, j, jj));
+				}
+			}
+
+			state.Check(a);
+		}
+
 
 		return state;
 	}
