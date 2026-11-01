@@ -54,7 +54,7 @@ public class Program
 		var input = new Input(io, isLocal);
 		var info = new Information();
 
-		var best = DoPlan1(isLocal, sw, rnd, input, info);
+		var best = DoPlan3(isLocal, sw, rnd, input, info);
 
 		input.Output(best);
 		if (isLocal) {
@@ -237,6 +237,166 @@ public class Program
 
 		return state;
 	}
+
+	static State DoPlan3(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	{
+		var state = new State(isLocal, input);
+
+		int n = input.N;
+		int k = input.K;
+		int p = input.P;
+		var papers = new string[input.K];
+		for (int i = 0; i < k; i++) {
+			papers[i] = new string('.', n);
+		}
+
+		var moyouCount = new int[n / 2, 4];
+		for (int i = 0; i < n; i += 2) {
+			int sc = 0;
+			int dc = 0;
+			for (int j = 0; j < p; j++) {
+				if (input.A[j][i] == input.A[j][i + 1]) {
+					++sc;
+				} else {
+					++dc;
+				}
+
+				int v = (input.A[j][i] - '0') * 2 + (input.A[j][i + 1] - '0');
+				moyouCount[i / 2, v] += 1;
+			}
+
+			int ti = 0;
+			int min = int.MaxValue;
+			for (int j = 0; j < 4; j++) {
+				if (moyouCount[i / 2, j] < min) {
+					min = moyouCount[i / 2, j];
+					ti = j;
+				}
+			}
+
+			if (sc >= dc) {
+				if (moyouCount[i / 2, 0] >= moyouCount[i / 2, 3]) {
+					var temp = new char[n].Fill('.');
+					temp[i] = '1';
+					temp[i + 1] = '1';
+					papers[i * 3] = new string(temp);
+
+					temp[i] = '0';
+					temp[i + 1] = '.';
+					papers[i * 3 + 1] = new string(temp);
+
+					temp[i] = '.';
+					temp[i + 1] = '0';
+					papers[i * 3 + 2] = new string(temp);
+				} else {
+					var temp = new char[n].Fill('.');
+					temp[i] = '0';
+					temp[i + 1] = '0';
+					papers[i * 3] = new string(temp);
+
+					temp[i] = '1';
+					temp[i + 1] = '.';
+					papers[i * 3 + 1] = new string(temp);
+
+					temp[i] = '.';
+					temp[i + 1] = '1';
+					papers[i * 3 + 2] = new string(temp);
+				}
+			} else {
+				if (moyouCount[i / 2, 1] >= moyouCount[i / 2, 2]) {
+					var temp = new char[n].Fill('.');
+					temp[i] = '1';
+					temp[i + 1] = '0';
+					papers[i * 3] = new string(temp);
+
+					temp[i] = '0';
+					temp[i + 1] = '.';
+					papers[i * 3 + 1] = new string(temp);
+
+					temp[i] = '.';
+					temp[i + 1] = '1';
+					papers[i * 3 + 2] = new string(temp);
+				} else {
+					var temp = new char[n].Fill('.');
+					temp[i] = '0';
+					temp[i + 1] = '1';
+					papers[i * 3] = new string(temp);
+
+					temp[i] = '1';
+					temp[i + 1] = '.';
+					papers[i * 3 + 1] = new string(temp);
+
+					temp[i] = '.';
+					temp[i + 1] = '0';
+					papers[i * 3 + 2] = new string(temp);
+				}
+			}
+		}
+
+		state.Initialize(papers);
+
+		var moves = new List<List<(int i, int d)>> {
+			new List<(int i, int d)>(){ },
+			new List<(int i, int d)>(){ (0, 1) },
+			new List<(int i, int d)>(){ (0, 2) },
+			new List<(int i, int d)>(){ (1, 2) },
+			new List<(int i, int d)>(){ (0, 2), (0, 2)},
+			new List<(int i, int d)>(){ (0, 2), (0, 1)},
+		};
+
+		var counts = new int[n / 2];
+		for (int turn = 0; turn < input.R; turn++) {
+			int a = input.InputOrder();
+
+			var tag = input.A[a];
+			for (int i = 0; i < n; i += 2) {
+				int j0 = i * 3;
+				int j1 = i * 3 + 1;
+				int j2 = i * 3 + 2;
+
+				int mtag = 0;
+				for (int mi = 0; mi < moves.Count; mi++) {
+					var move = moves[mi];
+					var ss = new List<string>() { state.Papers[j0].p, state.Papers[j1].p, state.Papers[j2].p };
+					foreach (var (ii, d) in move) {
+						Util.Move(ss, (ii, d));
+					}
+
+					bool ok2 = true;
+					for (int io = 0; io < 2; io++) {
+						for (int j = 0; j < 3; j++) {
+							if (ss[j][i + io] == '.') {
+								continue;
+							} else {
+								if (ss[j][i + io] != tag[i + io]) {
+									ok2 = false;
+								}
+
+								break;
+							}
+						}
+					}
+
+					if (ok2) {
+						mtag = mi;
+						break;
+					}
+				}
+
+				foreach (var (ii, d) in moves[mtag]) {
+					int j = i * 3 + ii;
+					int jj = d + i * 3;
+					state.DoOne((state.Papers[j].i, j, jj));
+					counts[i / 2] += 1;
+				}
+			}
+
+			state.Check(a);
+		}
+
+
+		return state;
+	}
 }
 
 public class State
@@ -380,8 +540,356 @@ public class Input
 	}
 }
 
+public static class Util
+{
+	public static List<(int i, int d)>[,] Movess4 { get; }
+	public static double[,] Expss4 { get; }
+
+	static Util()
+	{
+		(Movess4, Expss4) = CalculateExpectedAndMove(4);
+	}
+
+	public static void Move(List<int> arr, (int i, int d) move)
+	{
+		var temp = arr[move.i];
+		arr.RemoveAt(move.i);
+		arr.Insert(move.d, temp);
+	}
+
+	public static void Move(List<string> arr, (int i, int d) move)
+	{
+		var temp = arr[move.i];
+		arr.RemoveAt(move.i);
+		arr.Insert(move.d, temp);
+	}
+
+	public static (List<(int i, int d)>[,] movess, double[,] expss) CalculateExpectedAndMove(int n)
+	{
+		// 区間Nの長さ1の各窓に対応する黒を0 ~ N - 1、長さNの白をNとする。
+		// 区間の長さが N のとき、紙は N + 1 枚必要。
+		// なので順列は (N + 1)! だが、模様のビットは 2^N
+		int nn = n + 1;
+
+		int factorial = 1;
+		for (int i = 1; i <= nn; i++) {
+			factorial *= i;
+		}
+
+		// 現在の紙の順番が i のとき、模様のビットを j にするための最短手順
+		var movess = Helper.Array2<List<(int i, int d)>>(factorial, 1 << n, (x, y) => null);
+
+		// 模様のビット i から j にするための手順の期待値
+		var countss = Helper.Array2<int>(1 << n, 1 << n, (x, y) => 0);
+		var expss = Helper.Array2<double>(1 << n, 1 << n, (x, y) => 0);
+
+		foreach (var arr in Permutation.All(nn, -1)) {
+			// 現在の並び順で出来る紙に対応するビット
+			BitFlag cur = CreateBit(arr);
+			int index = (int)Permutation.ToIndex(arr);
+
+			var moves = Helper.Array1<List<(int i, int d)>>(1 << n, x => null);
+			var arr2 = Enumerable.Range(0, nn).ToList();
+			var mins = new int[factorial].Fill(int.MaxValue);
+			Dfs(0, arr.ToList(), new List<(int i, int d)>());
+
+			foreach (var f in BitFlag.All(n)) {
+				countss[cur, f] += 1;
+				expss[cur, f] += moves[f].Count;
+				movess[index, f] = moves[f];
+			}
+
+			void Dfs(int last, List<int> arr, List<(int i, int d)> move)
+			{
+				BitFlag f = CreateBit(arr);
+				int ind = (int)Permutation.ToIndex(arr);
+				if (mins[ind] <= move.Count) {
+					return;
+				}
+
+				mins[ind] = move.Count;
+				if (moves[f] is null || moves[f].Count > move.Count) {
+					moves[f] = move.ToList();
+				}
+
+				if (move.Count >= nn) {
+					return;
+				}
+
+				for (int i = last; i < nn; i++) {
+					for (int d = 1; d < nn; d++) {
+						move.Add((i, d));
+
+						// 一旦雑にコピー
+						var next = arr.ToList();
+						Move(next, (i, d));
+						Dfs(i, next, move);
+
+						move.RemoveAt(move.Count - 1);
+					}
+				}
+			}
+		}
+
+		foreach (var f in BitFlag.All(n)) {
+			foreach (var g in BitFlag.All(n)) {
+				expss[f, g] /= countss[f, g];
+			}
+		}
+
+		return (movess, expss);
+	}
+
+	public static BitFlag CreateBit(IList<int> arr)
+	{
+		BitFlag f = 0;
+		for (int i = 0; i < arr.Count; i++) {
+			if (arr[i] == arr.Count - 1) {
+				// 白棒が来たのでここで終わり
+				break;
+			}
+
+			f = f.OrBit(arr[i]);
+		}
+
+		return f;
+	}
+}
+
 // 以下は共通ライブラリー。 https://github.com/takytank/KyoProLib
 // 明示的な指示があるまで変更してはいけない。
+
+public static class Permutation
+{
+	public static IEnumerable<int[]> All(int n, int offset = 0)
+	{
+		var src = Enumerable.Range(1 + offset, n).ToArray();
+		do {
+			yield return src;
+		} while (Next(src, 0, n));
+	}
+
+	public static bool Next(int[] src) => Next(src, 0, src.Length);
+	public static bool Next(int[] src, int index, int length)
+	{
+		if (length <= 1) {
+			return false;
+		}
+
+		int last = index + length - 1;
+		int i = last;
+		while (true) {
+			int ii = i;
+			--i;
+			if (src[i] < src[ii]) {
+				int j = last;
+				while (src[i] >= src[j]) {
+					--j;
+				}
+
+				(src[j], src[i]) = (src[i], src[j]);
+				Array.Reverse(src, ii, last - ii + 1);
+				return true;
+			}
+
+			if (i == index) {
+				Array.Reverse(src, index, length);
+				return false;
+			}
+		}
+	}
+
+	public static bool Prev(int[] src) => Prev(src, 0, src.Length);
+	public static bool Prev(int[] src, int index, int length)
+	{
+		if (length <= 1) {
+			return false;
+		}
+
+		int last = index + length - 1;
+		int i = last;
+		while (true) {
+			int ii = i;
+			--i;
+			if (src[ii] < src[i]) {
+				int j = last;
+				while (src[j] >= src[i]) {
+					--j;
+				}
+
+				(src[j], src[i]) = (src[i], src[j]);
+				Array.Reverse(src, ii, last - ii + 1);
+				return true;
+			}
+
+			if (i == index) {
+				Array.Reverse(src, index, length);
+				return false;
+			}
+		}
+	}
+
+	public static IEnumerable<T[]> All<T>(T[] src)
+		where T : IComparable<T>
+	{
+		int n = src.Length;
+		do {
+			yield return src;
+		} while (Next<T>(src, 0, n));
+	}
+
+	public static bool Next<T>(T[] src) where T : IComparable<T>
+		=> Next(src, 0, src.Length);
+	public static bool Next<T>(T[] src, int index, int length)
+		where T : IComparable<T>
+	{
+		if (length <= 1) {
+			return false;
+		}
+
+		int last = index + length - 1;
+		int i = last;
+		while (true) {
+			int ii = i;
+			--i;
+			if (src[i].CompareTo(src[ii]) < 0) {
+				int j = last;
+				while (src[i].CompareTo(src[j]) >= 0) {
+					--j;
+				}
+
+				(src[j], src[i]) = (src[i], src[j]);
+				Array.Reverse(src, ii, last - ii + 1);
+				return true;
+			}
+
+			if (i == index) {
+				Array.Reverse(src, index, length);
+				return false;
+			}
+		}
+	}
+
+	public static bool Prev<T>(T[] src) where T : IComparable<T>
+		=> Prev(src, 0, src.Length);
+	public static bool Prev<T>(T[] src, int index, int length)
+		where T : IComparable<T>
+	{
+		if (length <= 1) {
+			return false;
+		}
+
+		int last = index + length - 1;
+		int i = last;
+		while (true) {
+			int ii = i;
+			--i;
+			if (src[ii].CompareTo(src[i]) < 0) {
+				int j = last;
+				while (src[j].CompareTo(src[i]) >= 0) {
+					--j;
+				}
+
+				(src[j], src[i]) = (src[i], src[j]);
+				Array.Reverse(src, ii, last - ii + 1);
+				return true;
+			}
+
+			if (i == index) {
+				Array.Reverse(src, index, length);
+				return false;
+			}
+		}
+	}
+
+	/// <summary>
+	/// 順列の 0 始まりの辞書順インデックスを O(N²) で計算
+	/// </summary>
+	/// <param name="permutation">順列</param>
+	/// <returns>0 以上 n! 未満のインデックス。</returns>
+	public static long ToIndex(IList<int> permutation)
+	{
+		long index = 0;
+		for (int i = 0; i < permutation.Count; i++) {
+			// 残っている数のうち小さい方から 0-indexed でk番目の数を選択したとき、
+			// index に k * (N - i - 1)! を足す必要がある。
+			// k のカウントは FenwickTree などで O(logN) になるが、
+			// このクラスでは N <= 10 くらいを想定なので逆効果の可能性が高い。
+			int k = 0;
+			for (int j = i + 1; j < permutation.Count; j++) {
+				if (permutation[j] < permutation[i]) {
+					++k;
+				}
+			}
+
+			// 毎回階乗を計算するのでは無く、ループ (N - i) をかけていけば、最終的に階乗をかけたのと同じになる。
+			index = index * (permutation.Count - i) + k;
+		}
+
+		return index;
+	}
+
+	/// <summary>
+	/// 0 始まりの辞書順に対応する順列を O(N²) で計算
+	/// </summary>
+	/// <param name="length">順列の長さ</param>
+	/// <param name="index">辞書順</param>
+	/// <returns>求めた順列</returns>
+	public static int[] FromIndex(int length, long index)
+	{
+		// 先に階乗を前計算。
+		var factorials = new long[length + 1];
+		factorials[0] = 1;
+		for (int i = 1; i <= length; i++) {
+			factorials[i] = factorials[i - 1] * i;
+		}
+
+		var remains = Enumerable.Range(0, length).ToList();
+		var permutation = new int[length];
+
+		// 辞書順を階乗で割った商が k のとき、
+		// 残っている数のうち小さい方から 0-indexed で k 番目の数を採用すれば良い。
+		for (int i = 0; i < length; i++) {
+			long factorial = factorials[length - 1 - i];
+			int k = (int)(index / factorial);
+			index %= factorial;
+
+			// 動的に要素を減らしつつ k 番目を取得するのは赤黒木などを使えば O(logN) になるが、
+			// このクラスでは N <= 10 くらいを想定なので逆効果の可能性が高い。
+			permutation[i] = remains[k];
+			remains.RemoveAt(k);
+		}
+
+		return permutation;
+	}
+
+	public static IReadOnlyList<T[]> AllOfNotComparable<T>(IEnumerable<T> src)
+	{
+		var perms = new List<T[]>();
+		Search(perms, new Stack<T>(), src.ToArray());
+		return perms;
+	}
+
+	private static void Search<T>(List<T[]> perms, Stack<T> stack, T[] a)
+	{
+		int n = a.Length;
+		if (n == 0) {
+			perms.Add(stack.Reverse().ToArray());
+		} else {
+			var b = new T[n - 1];
+			Array.Copy(a, 1, b, 0, n - 1);
+			for (int i = 0; i < a.Length; ++i) {
+				stack.Push(a[i]);
+				Search(perms, stack, b);
+				if (i < b.Length) {
+					b[i] = a[i];
+				}
+
+				stack.Pop();
+			}
+		}
+	}
+}
 
 [Flags]
 public enum Direction4
