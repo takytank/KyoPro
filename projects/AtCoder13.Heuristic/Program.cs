@@ -54,7 +54,7 @@ public class Program
 		var input = new Input(io, isLocal);
 		var info = new Information();
 
-		var best = DoPlan3(isLocal, sw, rnd, input, info);
+		var best = DoPlan4(isLocal, sw, rnd, input, info);
 
 		input.Output(best);
 		if (isLocal) {
@@ -68,57 +68,7 @@ public class Program
 		return (input, info);
 	}
 
-	static State DoPlan1(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
-	{
-		var state = new State(isLocal, input);
-
-		int n = input.N;
-		int k = input.K;
-		var papers = new string[input.K];
-		for (int i = 0; i < k; i++) {
-			papers[i] = new string('.', n);
-		}
-
-		for (int i = 0; i < n; i++) {
-			var temp = new char[n].Fill('.');
-			temp[i] = '0';
-			papers[i] = new string(temp);
-			temp[i] = '1';
-			papers[i + n] = new string(temp);
-		}
-
-		state.Initialize(papers);
-
-		for (int turn = 0; turn < input.R; turn++) {
-			int a = input.InputOrder();
-
-			var tag = input.A[a];
-			for (int i = 0; i < n; i++) {
-				for (int j = 0; j < k; j++) {
-					if (state.Papers[j].p[i] != '.') {
-						if (state.Papers[j].p[i] == tag[i]) {
-						} else {
-							for (int j2 = j + 1; j2 < k; j2++) {
-								if (state.Papers[j2].p[i] != '.') {
-									state.DoOne((state.Papers[j].i, j, j2));
-
-									break;
-								}
-							}
-						}
-
-						break;
-					}
-				}
-			}
-
-			state.Check(a);
-		}
-
-		return state;
-	}
-
-	static State DoPlan2(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	public static State DoPlan4(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
 	{
 		var state = new State(isLocal, input);
 
@@ -130,115 +80,99 @@ public class Program
 			papers[i] = new string('.', n);
 		}
 
-		for (int i = 0; i < n; i += 2) {
-			int sc = 0;
-			int dc = 0;
+		int len = 4;
+		var moyouCount = new int[n / len, 1 << len];
+		var bars = new BitFlag[n / len];
+		for (int i = 0; i < n; i += len) {
+			int ii = i / len;
 			for (int j = 0; j < p; j++) {
-				if (input.A[j][i] == input.A[j][i + 1]) {
-					++sc;
-				} else {
-					++dc;
+				int v = 0;
+				var span = input.A[j].AsSpan().Slice(i, len);
+				for (int s = 0; s < len; s++) {
+					if (span[s] == '1') {
+						v += (1 << s);
+					}
+				}
+
+				moyouCount[ii, v] += 1;
+			}
+
+			BitFlag tag = 0;
+			double min = double.MaxValue;
+			foreach (var f in BitFlag.All(len)) {
+				double exp = 0;
+				foreach (var s in BitFlag.All(len)) {
+					foreach (var t in BitFlag.All(len)) {
+						double sc = moyouCount[ii, s];
+						double tc = moyouCount[ii, t];
+						double temp = sc * tc * Util.Expss4[s ^ f, t ^ f];
+
+						exp += temp;
+					}
+				}
+
+				if (exp < min) {
+					min = exp;
+					tag = f;
 				}
 			}
 
-			if (sc >= dc) {
+			var bar = new char[n].Fill('.');
+			for (int j = 0; j < len; j++) {
+				int jj = i + j;
 				var temp = new char[n].Fill('.');
-				temp[i] = '0';
-				temp[i + 1] = '0';
-				papers[i * 3] = new string(temp);
+				if (tag.HasBit(j)) {
+					temp[jj] = '0';
+					bar[jj] = '1';
+				} else {
+					temp[jj] = '1';
+					bar[jj] = '0';
+				}
 
-				temp[i] = '1';
-				temp[i + 1] = '.';
-				papers[i * 3 + 1] = new string(temp);
-
-				temp[i] = '.';
-				temp[i + 1] = '1';
-				papers[i * 3 + 2] = new string(temp);
-			} else {
-				var temp = new char[n].Fill('.');
-				temp[i] = '0';
-				temp[i + 1] = '1';
-				papers[i * 3] = new string(temp);
-
-				temp[i] = '1';
-				temp[i + 1] = '.';
-				papers[i * 3 + 1] = new string(temp);
-
-				temp[i] = '.';
-				temp[i + 1] = '0';
-				papers[i * 3 + 2] = new string(temp);
+				papers[ii * (len + 1) + j] = new string(temp);
 			}
+
+			bars[ii] = tag;
+			papers[ii * (len + 1) + len] = new string(bar);
 		}
 
 		state.Initialize(papers);
 
-		var moves = new List<List<(int i, int d)>> {
-			new List<(int i, int d)>(){ },
-			new List<(int i, int d)>(){ (0, 1) },
-			new List<(int i, int d)>(){ (0, 2) },
-			new List<(int i, int d)>(){ (1, 2) },
-			new List<(int i, int d)>(){ (0, 2), (0, 2)},
-			new List<(int i, int d)>(){ (0, 2), (0, 1)},
-		};
 
-		var counts = new int[moves.Count];
+		var counts = new int[n / len];
 		for (int turn = 0; turn < input.R; turn++) {
 			int a = input.InputOrder();
 
 			var tag = input.A[a];
-			for (int i = 0; i < n; i += 2) {
-				int j0 = i * 3;
-				int j1 = i * 3 + 1;
-				int j2 = i * 3 + 2;
+			for (int i = 0; i < n; i += len) {
+				int ii = i / len;
+				var span = tag.AsSpan().Slice(i, len);
 
-				int mtag = 0;
-				for (int mi = 0; mi < moves.Count; mi++) {
-					var move = moves[mi];
-					var ss = new List<string>() { state.Papers[j0].p, state.Papers[j1].p, state.Papers[j2].p };
-					foreach (var (ii, d) in move) {
-						var pap = ss[ii];
-						ss.RemoveAt(ii);
-						ss.Insert(d, pap);
-					}
-
-					bool ok2 = true;
-					for (int io = 0; io < 2; io++) {
-						for (int j = 0; j < 3; j++) {
-							if (ss[j][i + io] == '.') {
-								continue;
-							} else {
-								if (ss[j][i + io] != tag[i + io]) {
-									ok2 = false;
-								}
-
-								break;
-							}
-						}
-					}
-
-					if (ok2) {
-						mtag = mi;
-						break;
-					}
+				int pc = len + 1;
+				var arr = new int[pc];
+				for (int j = 0; j < pc; j++) {
+					arr[j] = state.Papers[ii * (len + 1) + j].i - (ii * (len + 1));
 				}
 
-				counts[mtag] += 1;
+				int index = (int)Permutation.ToIndex(arr);
+				var dst = Util.CreateBit(span) ^ bars[ii];
+				var moves = Util.Movess4[index, dst];
 
-				foreach (var (ii, d) in moves[mtag]) {
-					int j = i * 3 + ii;
-					int jj = d + i * 3;
+				foreach (var (mi, d) in moves) {
+					int j = ii * (len + 1) + mi;
+					int jj = d + ii * (len + 1);
 					state.DoOne((state.Papers[j].i, j, jj));
+					counts[ii] += 1;
 				}
 			}
 
 			state.Check(a);
 		}
 
-
 		return state;
 	}
 
-	static State DoPlan3(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	public static State DoPlan5(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
 	{
 		var state = new State(isLocal, input);
 
@@ -250,150 +184,200 @@ public class Program
 			papers[i] = new string('.', n);
 		}
 
-		var moyouCount = new int[n / 2, 4];
-		for (int i = 0; i < n; i += 2) {
-			int sc = 0;
-			int dc = 0;
+		var moyouCount4 = new int[n / 4, 1 << 4];
+		var moyouCount6 = new int[n / 6, 1 << 6];
+		var bars = new BitFlag[11];
+		int ii = -1;
+		int pi = 0;
+		for (int i = 0; i < n; i += 6) {
+			++ii;
+			int len = i == 60 ? 4 : 6;
 			for (int j = 0; j < p; j++) {
-				if (input.A[j][i] == input.A[j][i + 1]) {
-					++sc;
-				} else {
-					++dc;
+				int v = 0;
+				var span = input.A[j].AsSpan().Slice(i, len);
+				for (int s = 0; s < len; s++) {
+					if (span[s] == '1') {
+						v += (1 << s);
+					}
 				}
 
-				int v = (input.A[j][i] - '0') * 2 + (input.A[j][i + 1] - '0');
-				moyouCount[i / 2, v] += 1;
-			}
-
-			int ti = 0;
-			int min = int.MaxValue;
-			for (int j = 0; j < 4; j++) {
-				if (moyouCount[i / 2, j] < min) {
-					min = moyouCount[i / 2, j];
-					ti = j;
+				if (len == 4) {
+					moyouCount4[ii, v] += 1;
+				} else {
+					moyouCount6[ii, v] += 1;
 				}
 			}
 
-			if (sc >= dc) {
-				if (moyouCount[i / 2, 0] >= moyouCount[i / 2, 3]) {
-					var temp = new char[n].Fill('.');
-					temp[i] = '1';
-					temp[i + 1] = '1';
-					papers[i * 3] = new string(temp);
+			BitFlag tag = 0;
+			double min = double.MaxValue;
+			foreach (var f in BitFlag.All(len)) {
+				double exp = 0;
+				foreach (var s in BitFlag.All(len)) {
+					foreach (var t in BitFlag.All(len)) {
+						double sc = len == 6 ? moyouCount6[ii, s] : moyouCount4[ii, s];
+						double tc = len == 6 ? moyouCount6[ii, t] : moyouCount4[ii, t];
+						double temp = sc * tc * (len == 6 ? Util.Expss6[s ^ f, t ^ f] : Util.Expss4[s ^ f, t ^ f]);
 
-					temp[i] = '0';
-					temp[i + 1] = '.';
-					papers[i * 3 + 1] = new string(temp);
-
-					temp[i] = '.';
-					temp[i + 1] = '0';
-					papers[i * 3 + 2] = new string(temp);
-				} else {
-					var temp = new char[n].Fill('.');
-					temp[i] = '0';
-					temp[i + 1] = '0';
-					papers[i * 3] = new string(temp);
-
-					temp[i] = '1';
-					temp[i + 1] = '.';
-					papers[i * 3 + 1] = new string(temp);
-
-					temp[i] = '.';
-					temp[i + 1] = '1';
-					papers[i * 3 + 2] = new string(temp);
+						exp += temp;
+					}
 				}
-			} else {
-				if (moyouCount[i / 2, 1] >= moyouCount[i / 2, 2]) {
-					var temp = new char[n].Fill('.');
-					temp[i] = '1';
-					temp[i + 1] = '0';
-					papers[i * 3] = new string(temp);
 
-					temp[i] = '0';
-					temp[i + 1] = '.';
-					papers[i * 3 + 1] = new string(temp);
-
-					temp[i] = '.';
-					temp[i + 1] = '1';
-					papers[i * 3 + 2] = new string(temp);
-				} else {
-					var temp = new char[n].Fill('.');
-					temp[i] = '0';
-					temp[i + 1] = '1';
-					papers[i * 3] = new string(temp);
-
-					temp[i] = '1';
-					temp[i + 1] = '.';
-					papers[i * 3 + 1] = new string(temp);
-
-					temp[i] = '.';
-					temp[i + 1] = '0';
-					papers[i * 3 + 2] = new string(temp);
+				if (exp < min) {
+					min = exp;
+					tag = f;
 				}
 			}
+
+			var bar = new char[n].Fill('.');
+			for (int j = 0; j < len; j++) {
+				int jj = i + j;
+				var temp = new char[n].Fill('.');
+				if (tag.HasBit(j)) {
+					temp[jj] = '0';
+					bar[jj] = '1';
+				} else {
+					temp[jj] = '1';
+					bar[jj] = '0';
+				}
+
+				papers[pi] = new string(temp);
+				++pi;
+			}
+
+			bars[ii] = tag;
+			papers[pi] = new string(bar);
+			++pi;
 		}
 
 		state.Initialize(papers);
 
-		var moves = new List<List<(int i, int d)>> {
-			new List<(int i, int d)>(){ },
-			new List<(int i, int d)>(){ (0, 1) },
-			new List<(int i, int d)>(){ (0, 2) },
-			new List<(int i, int d)>(){ (1, 2) },
-			new List<(int i, int d)>(){ (0, 2), (0, 2)},
-			new List<(int i, int d)>(){ (0, 2), (0, 1)},
-		};
 
-		var counts = new int[n / 2];
 		for (int turn = 0; turn < input.R; turn++) {
 			int a = input.InputOrder();
 
 			var tag = input.A[a];
-			for (int i = 0; i < n; i += 2) {
-				int j0 = i * 3;
-				int j1 = i * 3 + 1;
-				int j2 = i * 3 + 2;
+			ii = -1;
+			pi = 0;
+			for (int i = 0; i < n; i += 6) {
+				++ii;
+				int len = i == 60 ? 4 : 6;
+				var span = tag.AsSpan().Slice(i, len);
 
-				int mtag = 0;
-				for (int mi = 0; mi < moves.Count; mi++) {
-					var move = moves[mi];
-					var ss = new List<string>() { state.Papers[j0].p, state.Papers[j1].p, state.Papers[j2].p };
-					foreach (var (ii, d) in move) {
-						Util.Move(ss, (ii, d));
-					}
-
-					bool ok2 = true;
-					for (int io = 0; io < 2; io++) {
-						for (int j = 0; j < 3; j++) {
-							if (ss[j][i + io] == '.') {
-								continue;
-							} else {
-								if (ss[j][i + io] != tag[i + io]) {
-									ok2 = false;
-								}
-
-								break;
-							}
-						}
-					}
-
-					if (ok2) {
-						mtag = mi;
-						break;
-					}
+				int pc = len + 1;
+				var arr = new int[pc];
+				for (int j = 0; j < pc; j++) {
+					arr[j] = state.Papers[pi + j].i - pi;
 				}
 
-				foreach (var (ii, d) in moves[mtag]) {
-					int j = i * 3 + ii;
-					int jj = d + i * 3;
+				int index = (int)Permutation.ToIndex(arr);
+				var dst = Util.CreateBit(span) ^ bars[ii];
+				var moves = len == 6 ? Util.Movess6[index, dst] : Util.Movess4[index, dst];
+
+				foreach (var (mi, d) in moves) {
+					int j = pi + mi;
+					int jj = d + pi;
 					state.DoOne((state.Papers[j].i, j, jj));
-					counts[i / 2] += 1;
 				}
+
+				pi += len + 1;
 			}
 
 			state.Check(a);
 		}
 
+		return state;
+	}
+
+	public static State DoPlan6(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	{
+		var state = new State(isLocal, input);
+
+		int n = input.N;
+		int k = input.K;
+		int p = input.P;
+		var papers = new string[input.K];
+		for (int i = 0; i < k; i++) {
+			papers[i] = new string('.', n);
+		}
+
+		int len = 8;
+		var moyouCount = new int[n / len, 1 << len];
+		var moyous = new BitFlag[n / len];
+		var bars = new BitFlag[n / len];
+		for (int i = 0; i < n; i += len) {
+			int ii = i / len;
+			for (int j = 0; j < p; j++) {
+				int v = 0;
+				var span = input.A[j].AsSpan().Slice(i, len);
+				for (int s = 0; s < len; s++) {
+					if (span[s] == '1') {
+						v += (1 << s);
+					}
+				}
+
+				moyouCount[ii, v] += 1;
+			}
+
+			int maxM = 0;
+			foreach (var f in BitFlag.All(len)) {
+				if (moyouCount[ii, f] > maxM) {
+					moyous[ii] = f;
+					maxM = moyouCount[ii, f];
+				}
+			}
+
+			BitFlag tag = moyous[ii] ^ BitFlag.Fill(len);
+
+			var bar = new char[n].Fill('.');
+			for (int j = 0; j < len; j++) {
+				int jj = i + j;
+				var temp = new char[n].Fill('.');
+				if (tag.HasBit(j)) {
+					temp[jj] = '0';
+					bar[jj] = '1';
+				} else {
+					temp[jj] = '1';
+					bar[jj] = '0';
+				}
+
+				papers[ii * (len + 1) + j] = new string(temp);
+			}
+
+			bars[ii] = tag;
+			papers[ii * (len + 1) + len] = new string(bar);
+		}
+
+		state.Initialize(papers);
+
+
+		var counts = new int[n / len];
+		for (int turn = 0; turn < input.R; turn++) {
+			int a = input.InputOrder();
+
+			var tag = input.A[a];
+			for (int i = 0; i < n; i += len) {
+				int ii = i / len;
+				var span = tag.AsSpan().Slice(i, len);
+
+				int pc = len + 1;
+				var arr = new int[pc];
+				for (int j = 0; j < pc; j++) {
+					arr[j] = state.Papers[ii * (len + 1) + j].i - (ii * (len + 1));
+				}
+
+				var dst = Util.CreateBit(span) ^ bars[ii];
+				var moves = Util.TryGetMove8(arr, dst);
+
+				foreach (var (mi, d) in moves) {
+					int j = ii * (len + 1) + mi;
+					int jj = d + ii * (len + 1);
+					state.DoOne((state.Papers[j].i, j, jj));
+					counts[ii] += 1;
+				}
+			}
+
+			state.Check(a);
+		}
 
 		return state;
 	}
@@ -542,12 +526,29 @@ public class Input
 
 public static class Util
 {
+	public static List<(int i, int d)>[,] Movess2 { get; }
+	public static double[,] Expss2 { get; }
+
 	public static List<(int i, int d)>[,] Movess4 { get; }
 	public static double[,] Expss4 { get; }
 
+	public static List<(int i, int d)>[,] Movess6 { get; }
+	public static double[,] Expss6 { get; }
+
+	public static List<(int i, int d)>[][] Movess8 { get; }
+
 	static Util()
 	{
-		(Movess4, Expss4) = CalculateExpectedAndMove(4);
+		(Movess2, Expss2) = CalculateExpectedAndMove2(2);
+		(Movess4, Expss4) = CalculateExpectedAndMove2(4);
+		(Movess6, Expss6) = CalculateExpectedAndMove2(6);
+
+		int factorial8 = 1;
+		for (int i = 1; i <= 9; i++) {
+			factorial8 *= i;
+		}
+
+		Movess8 = new List<(int i, int d)>[factorial8][];
 	}
 
 	public static void Move(List<int> arr, (int i, int d) move)
@@ -584,51 +585,17 @@ public static class Util
 		var expss = Helper.Array2<double>(1 << n, 1 << n, (x, y) => 0);
 
 		foreach (var arr in Permutation.All(nn, -1)) {
+			var moves = CalculateOneMoves(n, arr);
+
 			// 現在の並び順で出来る紙に対応するビット
 			BitFlag cur = CreateBit(arr);
 			int index = (int)Permutation.ToIndex(arr);
-
-			var moves = Helper.Array1<List<(int i, int d)>>(1 << n, x => null);
-			var arr2 = Enumerable.Range(0, nn).ToList();
-			var mins = new int[factorial].Fill(int.MaxValue);
-			Dfs(0, arr.ToList(), new List<(int i, int d)>());
-
 			foreach (var f in BitFlag.All(n)) {
 				countss[cur, f] += 1;
 				expss[cur, f] += moves[f].Count;
 				movess[index, f] = moves[f];
 			}
 
-			void Dfs(int last, List<int> arr, List<(int i, int d)> move)
-			{
-				BitFlag f = CreateBit(arr);
-				int ind = (int)Permutation.ToIndex(arr);
-				if (mins[ind] <= move.Count) {
-					return;
-				}
-
-				mins[ind] = move.Count;
-				if (moves[f] is null || moves[f].Count > move.Count) {
-					moves[f] = move.ToList();
-				}
-
-				if (move.Count >= nn) {
-					return;
-				}
-
-				for (int i = last; i < nn; i++) {
-					for (int d = 1; d < nn; d++) {
-						move.Add((i, d));
-
-						// 一旦雑にコピー
-						var next = arr.ToList();
-						Move(next, (i, d));
-						Dfs(i, next, move);
-
-						move.RemoveAt(move.Count - 1);
-					}
-				}
-			}
 		}
 
 		foreach (var f in BitFlag.All(n)) {
@@ -638,6 +605,359 @@ public static class Util
 		}
 
 		return (movess, expss);
+	}
+
+	public static List<(int i, int d)>[] CalculateOneMoves(int n, int[] arr)
+	{
+		int nn = n + 1;
+		int factorial = 1;
+		for (int i = 1; i <= nn; i++) {
+			factorial *= i;
+		}
+
+		var moves = Helper.Array1<List<(int i, int d)>>(1 << n, x => null);
+		var arr2 = Enumerable.Range(0, nn).ToList();
+		var mins = new int[factorial].Fill(int.MaxValue);
+		Dfs(0, arr.ToList(), new List<(int i, int d)>());
+
+		void Dfs(int last, List<int> arr, List<(int i, int d)> move)
+		{
+			BitFlag f = CreateBit(arr);
+			int ind = (int)Permutation.ToIndex(arr);
+			if (mins[ind] <= move.Count) {
+				return;
+			}
+
+			mins[ind] = move.Count;
+			if (moves[f] is null || moves[f].Count > move.Count) {
+				moves[f] = move.ToList();
+			}
+
+			if (move.Count >= n) {
+				return;
+			}
+
+			for (int i = last; i < n; i++) {
+				for (int d = 1; d < nn; d++) {
+					move.Add((i, d));
+
+					// 一旦雑にコピー
+					var next = arr.ToList();
+					Move(next, (i, d));
+					Dfs(i, next, move);
+
+					move.RemoveAt(move.Count - 1);
+				}
+
+				if (arr[i] == n) {
+					break;
+				}
+			}
+		}
+
+		return moves;
+	}
+
+	public static (List<(int i, int d)>[,] movess, double[,] expss) CalculateExpectedAndMove2(int n)
+	{
+		// 区間Nの長さ1の各窓に対応する黒を0 ~ N - 1、長さNの白をNとする。
+		// 区間の長さが N のとき、紙は N + 1 枚必要。
+		// なので順列は (N + 1)! だが、模様のビットは 2^N
+		int nn = n + 1;
+
+		int factorial = 1;
+		for (int i = 1; i <= nn; i++) {
+			factorial *= i;
+		}
+
+		// 現在の紙の順番が i のとき、模様のビットを j にするための最短手順
+		var movess = Helper.Array2<List<(int i, int d)>>(factorial, 1 << n, (x, y) => null);
+
+		// 模様のビット i から j にするための手順の期待値
+		var countss = Helper.Array2<int>(1 << n, 1 << n, (x, y) => 0);
+		var expss = Helper.Array2<double>(1 << n, 1 << n, (x, y) => 0);
+
+		foreach (var arr in Permutation.All(nn, -1)) {
+			var moves = CalculateOneMoves2(n, arr);
+
+			// 現在の並び順で出来る紙に対応するビット
+			BitFlag cur = CreateBit(arr);
+			int index = (int)Permutation.ToIndex(arr);
+			foreach (var f in BitFlag.All(n)) {
+				countss[cur, f] += 1;
+				expss[cur, f] += moves[f].Count;
+				movess[index, f] = moves[f];
+			}
+
+		}
+
+		foreach (var f in BitFlag.All(n)) {
+			foreach (var g in BitFlag.All(n)) {
+				expss[f, g] /= countss[f, g];
+			}
+		}
+
+		return (movess, expss);
+	}
+
+	public static List<(int i, int d)>[] CalculateOneMoves2(int n, int[] arr)
+	{
+		int nn = n + 1;
+
+		var moves = Helper.Array1<List<(int i, int d)>>(1 << n, x => null);
+		foreach (var f in BitFlag.All(n)) {
+
+			var src = Util.CreateBit(arr);
+			if (src == f) {
+				moves[f] = [];
+				continue;
+			}
+
+			var arr2 = arr.ToList();
+			// arr を前からみて、fが完成するまで進む。
+			// それより前にバーがあったら、バーをその後ろに移動しなくては行けない。
+			var (tagD, bar) = FindBottomNeedBlock(n, f, arr2);
+
+			var move = new List<(int i, int d)>();
+			bool doneBar = false;
+			if (bar != -1) {
+				// バーの下のブロックは上げれないので、バーを下げるしかない
+				MoveBarToTag(ref bar, tagD, move, arr2);
+				doneBar = true;
+			} else {
+				// 棒を探す
+				for (int i = 0; i < nn; i++) {
+					if (arr2[i] == n) {
+						bar = i;
+						break;
+					}
+				}
+
+				// この時点でバーが一番下でない場合、バーが見えるので上に上げることができる。
+				if (bar != n) {
+					// バーの方が下にあるので、必要な一番下のブロックの一個下に移動する。
+					++tagD;
+					MoveBarToTag(ref bar, tagD, move, arr2);
+					doneBar = true;
+				}
+			}
+
+			// この時点で棒より前にあって不要なものを棒より後ろにする
+			var removes = FindRemovesPrevBar(n, f, arr2);
+
+			if (removes.Count > 0) {
+				if (doneBar == false && removes.Count > 2) {
+					// まず一個下げて棒を動かせるようにする
+					int i = removes[0];
+					MoveToNextBar(i, ref bar, move, arr2);
+					if (i < tagD) {
+						// 上のやつがどいたぶん、必要な一番下のブロックの位置を上げる
+						--tagD;
+					}
+
+					// 棒を上に上げる
+					// バーの方が下にあるので、必要な一番下のブロックの一個下に移動する。
+					++tagD;
+					MoveBarToTag(ref bar, tagD, move, arr2);
+
+					// あらためて棒より前のものを探す
+					removes.Clear();
+					removes = FindRemovesPrevBar(n, f, arr2);
+				}
+
+				int removeCount = 0;
+				foreach (var i in removes) {
+					MoveToNextBar(i - removeCount, ref bar, move, arr2);
+					++removeCount;
+				}
+			}
+
+			moves[f] = move;
+		}
+
+		return moves;
+	}
+
+	public static (List<(int i, int d)>[,] movess, double[,] expss) CalculateExpectedAndMove3(int n)
+	{
+		// 区間Nの長さ1の各窓に対応する黒を0 ~ N - 1、長さNの白をNとする。
+		// 区間の長さが N のとき、紙は N + 1 枚必要。
+		// なので順列は (N + 1)! だが、模様のビットは 2^N
+		int nn = n + 1;
+
+		int factorial = 1;
+		for (int i = 1; i <= nn; i++) {
+			factorial *= i;
+		}
+
+		// 現在の紙の順番が i のとき、模様のビットを j にするための最短手順
+		var movess = Helper.Array2<List<(int i, int d)>>(factorial, 1 << n, (x, y) => null);
+
+		// 模様のビット i から j にするための手順の期待値
+		var countss = Helper.Array2<int>(1 << n, 1 << n, (x, y) => 0);
+		var expss = Helper.Array2<double>(1 << n, 1 << n, (x, y) => 0);
+
+		foreach (var arr in Permutation.All(nn, -1)) {
+			var moves = CalculateOneMoves2(n, arr);
+
+			// 現在の並び順で出来る紙に対応するビット
+			BitFlag cur = CreateBit(arr);
+			int index = (int)Permutation.ToIndex(arr);
+			foreach (var f in BitFlag.All(n)) {
+				countss[cur, f] += 1;
+				expss[cur, f] += moves[f].Count;
+				movess[index, f] = moves[f];
+			}
+
+		}
+
+		foreach (var f in BitFlag.All(n)) {
+			foreach (var g in BitFlag.All(n)) {
+				expss[f, g] /= countss[f, g];
+			}
+		}
+
+		return (movess, expss);
+	}
+
+	// TODO 要らないのを下げるのでは無く、必要なのを上げることで得するケースがある
+	public static List<(int i, int d)>[] CalculateOneMoves3(int n, int[] arr)
+	{
+		int nn = n + 1;
+
+		var moves = Helper.Array1<List<(int i, int d)>>(1 << n, x => null);
+		foreach (var f in BitFlag.All(n)) {
+			var src = Util.CreateBit(arr);
+			if (src == f) {
+				moves[f] = [];
+				continue;
+			}
+
+			var arr2 = arr.ToList();
+			// arr を前からみて、fが完成するまで進む。
+			// それより前に白棒があったら、白棒をその後ろに移動しなくては行けない。
+			int tagD = -1;
+			BitFlag cur = 0;
+			int bar = -1;
+			int rc = 0;
+			for (int i = 0; i < nn; i++) {
+				if (arr2[i] != n && f.HasBit(arr2[i])) {
+					cur = cur.OrBit(arr2[i]);
+				} else {
+					++rc;
+				}
+
+				if (cur == f) {
+					tagD = i;
+					break;
+				}
+
+				if (arr2[i] == n) {
+					bar = i;
+				}
+			}
+
+			var move = new List<(int i, int d)>();
+			bool doneBar = false;
+			if (bar != -1) {
+				// 棒の下のは上げれないので、棒を下げるしかない
+				--tagD;
+				MoveBarToTag();
+			} else {
+				// 棒を探す
+				for (int i = 0; i < nn; i++) {
+					if (arr2[i] == n) {
+						bar = i;
+						break;
+					}
+				}
+
+				// この時点で棒が一番下でない場合、棒が見えるので上に上げることができる。
+				if (bar != n) {
+					MoveBarToTag();
+				}
+			}
+
+			// この時点で棒より前にあって不要なものを棒より後ろにする
+			var removes = new List<int>();
+			FindPrevBar();
+
+			if (removes.Count > 0) {
+				int offset = 0;
+				if (doneBar == false && removes.Count > 2) {
+					// まず一個下げて棒を動かせるようにする
+					int i = removes[0];
+					MoveToNextBar(i);
+					if (i < tagD) {
+						--tagD;
+					}
+
+
+					// 棒を上に上げる
+					MoveBarToTag();
+
+					// あらためて棒より前のものを探す
+					removes.Clear();
+					FindPrevBar();
+				}
+
+				offset = 0;
+				foreach (var i in removes) {
+					MoveToNextBar(i);
+				}
+
+				void MoveToNextBar(int i)
+				{
+					int j = i - offset;
+					move.Add((j, bar));
+					Util.Move(arr2, (j, bar));
+					// 1個後ろにやった分移動元位置も前に。
+					++offset;
+					--bar;
+				}
+			}
+
+			moves[f] = move;
+
+			void MoveBarToTag()
+			{
+				++tagD;
+				if (bar == tagD) {
+					return;
+				}
+
+				move.Add((bar, tagD));
+				Util.Move(arr2, (bar, tagD));
+				bar = tagD;
+				doneBar = true;
+			}
+
+			void FindPrevBar()
+			{
+				for (int i = 0; i < nn; i++) {
+					if (arr2[i] == n) {
+						break;
+					}
+
+					if (f.HasBit(arr2[i])) {
+					} else {
+						removes.Add(i);
+					}
+				}
+			}
+		}
+
+		return moves;
+	}
+
+	public static List<(int i, int d)> TryGetMove8(int[] arr, BitFlag dst)
+	{
+		int index = (int)Permutation.ToIndex(arr);
+		if (Movess8[index] is null) {
+			Movess8[index] = CalculateOneMoves2(8, arr);
+		}
+
+		return Movess8[index][dst];
 	}
 
 	public static BitFlag CreateBit(IList<int> arr)
@@ -653,6 +973,91 @@ public static class Util
 		}
 
 		return f;
+	}
+
+	public static BitFlag CreateBit(ReadOnlySpan<char> arr)
+	{
+		BitFlag f = 0;
+		for (int i = 0; i < arr.Length; i++) {
+			if (arr[i] == '1') {
+				f = f.OrBit(i);
+			}
+		}
+
+		return f;
+	}
+
+	// 必要な模様を完成させるのに必要な一番下のブロックの位置を探す
+	// そこまでにバーがあったらバーの位置も。無かったら -1
+	private static (int bottom, int bar) FindBottomNeedBlock(
+		int n, BitFlag f, IList<int> arr)
+	{
+		int nn = n + 1;
+
+		int bottom = -1;
+		BitFlag cur = 0;
+		int bar = -1;
+		int rc = 0;
+		for (int i = 0; i < nn; i++) {
+			if (arr[i] != n && f.HasBit(arr[i])) {
+				cur = cur.OrBit(arr[i]);
+			} else {
+				++rc;
+			}
+
+			if (cur == f) {
+				bottom = i;
+				break;
+			}
+
+			if (arr[i] == n) {
+				bar = i;
+			}
+		}
+
+		return (bottom, bar);
+	}
+
+	// バーより上にある不要なブロックを探す
+	private static List<int> FindRemovesPrevBar(int n, BitFlag f, IList<int> arr)
+	{
+		int nn = n + 1;
+		var removes = new List<int>();
+
+		for (int i = 0; i < nn; i++) {
+			if (arr[i] == n) {
+				break;
+			}
+
+			if (f.HasBit(arr[i])) {
+			} else {
+				removes.Add(i);
+			}
+		}
+
+		return removes;
+	}
+
+	// 指定した(バーより上にある)ブロックをバーの一個下に動かす
+	private static void MoveToNextBar(
+		int i, ref int bar, List<(int i, int d)> move, List<int> arr)
+	{
+		int j = i;
+		move.Add((j, bar));
+		Util.Move(arr, (j, bar));
+		// 1個後ろにやった分移動元位置も前に。
+		--bar;
+	}
+
+	private static void MoveBarToTag(ref int bar, int tagD, List<(int i, int d)> move, List<int> arr)
+	{
+		if (bar == tagD) {
+			return;
+		}
+
+		move.Add((bar, tagD));
+		Util.Move(arr, (bar, tagD));
+		bar = tagD;
 	}
 }
 
