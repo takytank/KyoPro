@@ -54,7 +54,9 @@ public class Program
 		var input = new Input(io, isLocal);
 		var info = new Information();
 
-		var best = DoPlan5(isLocal, sw, rnd, input, info);
+		var pre = new Precalculate(input);
+
+		var best = DoPlan6(isLocal, sw, rnd, input, info, pre);
 
 		input.Output(best);
 		if (isLocal) {
@@ -68,7 +70,7 @@ public class Program
 		return (input, info);
 	}
 
-	public static State DoPlan4(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	public static State DoPlan4(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info, Precalculate pre)
 	{
 		var state = new State(isLocal, input);
 
@@ -80,7 +82,7 @@ public class Program
 			papers[i] = new string('.', n);
 		}
 
-		int len = 4;
+		int len = 8;
 		var moyouCount = new int[n / len, 1 << len];
 		var bars = new BitFlag[n / len];
 		for (int i = 0; i < n; i += len) {
@@ -105,7 +107,7 @@ public class Program
 					foreach (var t in BitFlag.All(len)) {
 						double sc = moyouCount[ii, s];
 						double tc = moyouCount[ii, t];
-						double temp = sc * tc * Util.GetExpss(len, s ^ f, t ^ f);
+						double temp = sc * tc * pre.GetExpss(len, s ^ f, t ^ f);
 
 						exp += temp;
 					}
@@ -155,7 +157,7 @@ public class Program
 				}
 
 				var dst = Util.CreateBit(span) ^ bars[ii];
-				var moves = Util.TryGetMoves(len, arr, dst);
+				var moves = pre.TryGetMoves(len, arr, dst);
 
 				foreach (var (mi, d) in moves) {
 					int j = ii * (len + 1) + mi;
@@ -171,7 +173,7 @@ public class Program
 		return state;
 	}
 
-	public static State DoPlan5(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	public static State DoPlan5(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info, Precalculate pre)
 	{
 		var state = new State(isLocal, input);
 
@@ -215,7 +217,7 @@ public class Program
 					foreach (var t in BitFlag.All(len)) {
 						double sc = len == 6 ? moyouCount6[ii, s] : moyouCount4[ii, s];
 						double tc = len == 6 ? moyouCount6[ii, t] : moyouCount4[ii, t];
-						double temp = sc * tc * Util.GetExpss(len, s ^ f, t ^ f);
+						double temp = sc * tc * pre.GetExpss(len, s ^ f, t ^ f);
 
 						exp += temp;
 					}
@@ -269,7 +271,7 @@ public class Program
 				}
 
 				var dst = Util.CreateBit(span) ^ bars[ii];
-				var moves = Util.TryGetMoves(len, arr, dst);
+				var moves = pre.TryGetMoves(len, arr, dst);
 
 				foreach (var (mi, d) in moves) {
 					int j = pi + mi;
@@ -286,7 +288,7 @@ public class Program
 		return state;
 	}
 
-	public static State DoPlan6(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	public static State DoPlan6(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info, Precalculate pre)
 	{
 		var state = new State(isLocal, input);
 
@@ -364,7 +366,7 @@ public class Program
 				}
 
 				var dst = Util.CreateBit(span) ^ bars[ii];
-				var moves = Util.TryGetMoves(len, arr, dst);
+				var moves = pre.TryGetMoves(len, arr, dst);
 
 				foreach (var (mi, d) in moves) {
 					int j = ii * (len + 1) + mi;
@@ -522,63 +524,61 @@ public class Input
 	}
 }
 
-public static class Util
+public class Precalculate
 {
-	private static List<(int i, int d)>[][] _movess2;
-	private static double[,] _expss2;
+	private List<(int i, int d)>[,] _movess2;
+	private double[,] _expss2;
 
-	private static List<(int i, int d)>[][] _movess4;
-	private static double[,] _expss4;
+	private List<(int i, int d)>[,] _movess4;
+	private double[,] _expss4;
 
-	private static List<(int i, int d)>[][] _movess6;
-	private static double[,] _expss6;
+	private List<(int i, int d)>[,] _movess6;
+	private double[,] _expss6;
 
-	private static List<(int i, int d)>[][] _movess8;
+	private List<(int i, int d)>[,] _movess8;
+	private double[,] _expss8;
 
-
-	static Util()
+	public Precalculate(Input input)
 	{
 		(_movess2, _expss2) = CalculateExpectedAndMove3(2);
 		(_movess4, _expss4) = CalculateExpectedAndMove3(4);
 		(_movess6, _expss6) = CalculateExpectedAndMove3(6);
+
+		_expss4 = CalculateExpected4(4);
 
 		int factorial8 = 1;
 		for (int i = 1; i <= 9; i++) {
 			factorial8 *= i;
 		}
 
-		_movess8 = new List<(int i, int d)>[factorial8][];
+		_movess8 = new List<(int i, int d)>[factorial8, 1 << 8];
+		_expss8 = CalculateExpected4(8);
 	}
 
-	public static List<(int i, int d)> TryGetMoves(int length, int[] arr, BitFlag dst)
+	private List<(int i, int d)>[,] Moves(int length)
 	{
-		List<(int i, int d)>[][] movess = null;
-		switch (length) {
-			case 2:
-				movess = _movess2;
-				break;
-			case 4:
-				movess = _movess4;
-				break;
-			case 6:
-				movess = _movess6;
-				break;
-			case 8:
-				movess = _movess8;
-				break;
-			default:
-				break;
-		}
+		return length switch {
+			2 => _movess2,
+			4 => _movess4,
+			6 => _movess6,
+			8 => _movess8,
+			_ => null,
+		};
+	}
+
+	public List<(int i, int d)> TryGetMoves(int length, int[] arr, BitFlag dst)
+	{
+		var movess = Moves(length);
 
 		int index = (int)Permutation.ToIndex(arr);
-		if (movess[index] is null) {
-			movess[index] = CalculateOneMoves3(length, arr);
+		if (movess[index, dst] is null) {
+			movess[index, dst] = CalculateOneMoveCore3(dst, arr, length);
 		}
 
-		return movess[index][dst];
+		return movess[index, dst];
 	}
 
-	public static double GetExpss(int length, BitFlag src, BitFlag dst)
+	public double GetExpss(int length, BitFlag src, BitFlag dst)
 	{
 		double[,] expss = null;
 		switch (length) {
@@ -591,6 +591,9 @@ public static class Util
 			case 6:
 				expss = _expss6;
 				break;
+			case 8:
+				expss = _expss8;
+				break;
 			default:
 				break;
 		}
@@ -599,6 +602,245 @@ public static class Util
 	}
 
 
+	public (List<(int i, int d)>[,] movess, double[,] expss) CalculateExpectedAndMove3(int n)
+	{
+		// 区間Nの長さ1の各窓に対応する黒を0 ~ N - 1、長さNの白をNとする。
+		// 区間の長さが N のとき、紙は N + 1 枚必要。
+		// なので順列は (N + 1)! だが、模様のビットは 2^N
+		int nn = n + 1;
+
+		int factorial = 1;
+		for (int i = 1; i <= nn; i++) {
+			factorial *= i;
+		}
+
+		// 現在の紙の順番が i のとき、模様のビットを j にするための最短手順
+		var movess = Helper.Array2<List<(int i, int d)>>(factorial, 1 << n, (x, y) => null);
+
+		// 模様のビット i から j にするための手順の期待値
+		var countss = Helper.Array2<int>(1 << n, 1 << n, (x, y) => 0);
+		var expss = Helper.Array2<double>(1 << n, 1 << n, (x, y) => 0);
+
+		foreach (var arr in Permutation.All(nn, -1)) {
+			var moves = CalculateOneMoves3(n, arr);
+
+			// 現在の並び順で出来る紙に対応するビット
+			BitFlag cur = Util.CreateBit(arr);
+			int index = (int)Permutation.ToIndex(arr);
+			foreach (var f in BitFlag.All(n)) {
+				countss[cur, f] += 1;
+				expss[cur, f] += moves[f].Count;
+				movess[index, f] = moves[f];
+			}
+		}
+
+		foreach (var f in BitFlag.All(n)) {
+			foreach (var g in BitFlag.All(n)) {
+				expss[f, g] /= countss[f, g];
+			}
+		}
+
+		return (movess, expss);
+	}
+
+	public double[,] CalculateExpected4(int n)
+	{
+		// 区間Nの長さ1の各窓に対応する黒を0 ~ N - 1、長さNの白をNとする。
+		// 区間の長さが N のとき、紙は N + 1 枚必要。
+		// なので順列は (N + 1)! だが、模様のビットは 2^N
+		int nn = n + 1;
+
+		int factorial = 1;
+		for (int i = 1; i <= nn; i++) {
+			factorial *= i;
+		}
+
+		var movess = Moves(n);
+		// 模様のビット i から j にするための手順の期待値
+		var expss = Helper.Array2<double>(1 << n, 1 << n, (x, y) => 0);
+		var cache = new HashMap<(int fbc, int fwc, int cbc, int cwc), double>(x => 0);
+		foreach (var f in BitFlag.All(n)) {
+			var blackFs = new List<int>();
+			var WhiteFs = new List<int>();
+			for (int i = 0; i < n; i++) {
+				if (f.HasBit(i)) {
+					blackFs.Add(i);
+				} else {
+					WhiteFs.Add(i);
+				}
+			}
+
+			int fbc = blackFs.Count;
+			int fwc = WhiteFs.Count;
+
+			foreach (var g in BitFlag.All(n)) {
+				int cbc = 0;
+				int cwc = 0;
+				for (int i = 0; i < n; i++) {
+					if (g.HasBit(i)) {
+						if (f.HasBit(i)) {
+							++cbc;
+						}
+					} else {
+						if (f.HasBit(i) == false) {
+							++cwc;
+						}
+					}
+				}
+
+				// このとき、移動前の紙の順番は、
+				// fbcの順列 -> バー -> fwcの順列
+				// 移動後の紙の順番は
+				// gbcの順列 -> バー -> gwcの順列
+				// またバーより下に移動するのは fbc - cbc 個で、バーより上に移動するには fwc - cwc 個である。
+				// このときの移動手順、及び、移動回数の期待値は、それぞれのビットの集合には依存せず集合のサイズのみで決まる。
+				// つまり、結果のキャッシュが効く。
+				var key = (fbc, fwc, cbc, cwc);
+				if (cache.ContainsKey(key)) {
+					expss[f, g] = cache[key];
+					continue;
+				}
+
+				double temp = 0;
+				int count = 0;
+				var arr = new int[nn];
+				if (fbc == 0) {
+					// バーが一番上
+					arr[0] = n;
+					foreach (var arr2 in Permutation.All(fwc, -1)) {
+						for (int i = 0; i < fwc; i++) {
+							arr[i + 1] = WhiteFs[arr2[i]];
+						}
+
+						var move = CalculateOneMoveCore3(g, arr, n);
+						++count;
+						temp += move.Count;
+						int index = (int)Permutation.ToIndex(arr);
+						movess[index, g] = move;
+					}
+				} else if (fwc == 0) {
+					// バーが一番下
+					arr[n] = n;
+					foreach (var arr2 in Permutation.All(fbc, -1)) {
+						for (int i = 0; i < fbc; i++) {
+							arr[i] = blackFs[arr2[i]];
+						}
+
+						var move = CalculateOneMoveCore3(g, arr, n);
+						++count;
+						temp += move.Count;
+						int index = (int)Permutation.ToIndex(arr);
+						movess[index, g] = move;
+					}
+				} else {
+					arr[fbc] = n;
+					foreach (var arr2 in Permutation.All(fbc, -1)) {
+						for (int i = 0; i < fbc; i++) {
+							arr[i] = blackFs[arr2[i]];
+						}
+
+						foreach (var arr3 in Permutation.All(fwc, -1)) {
+							for (int i = 0; i < fwc; i++) {
+								arr[i + fbc + 1] = WhiteFs[arr3[i]];
+							}
+
+							var move = CalculateOneMoveCore3(g, arr, n);
+							++count;
+							temp += move.Count;
+							int index = (int)Permutation.ToIndex(arr);
+							movess[index, g] = move;
+						}
+					}
+				}
+
+				double exp = temp / count;
+				expss[f, g] = exp;
+				cache[key] = exp;
+			}
+		}
+
+		return expss;
+	}
+
+	public List<(int i, int d)>[] CalculateOneMoves3(int n, int[] arr)
+	{
+		int nn = n + 1;
+
+		var moves = Helper.Array1<List<(int i, int d)>>(1 << n, x => null);
+		foreach (var f in BitFlag.All(n)) {
+			moves[f] = CalculateOneMoveCore3(f, arr, n);
+		}
+
+		return moves;
+	}
+
+	public List<(int i, int d)> CalculateOneMoveCore3(BitFlag f, int[] arr, int n)
+	{
+		var src = Util.CreateBit(arr);
+		if (src == f) {
+			return [];
+		}
+
+		var arr2 = arr.ToList();
+		// arr を前からみて、fが完成するまで進む。
+		// それより前にバーがあったら、バーをその後ろに移動しなくては行けない。
+		var (tagD, bar) = Util.FindBottomNeedBlock(n, f, arr2);
+
+		var move = new List<(int i, int d)>();
+		if (bar != -1) {
+			// バーの下のブロックは上げれないので、バーを下げるしかない
+			Util.MoveBarToTag(ref bar, tagD, move, arr2);
+		} else {
+			// 棒を探す
+			bar = Util.FindBar(n, arr2);
+		}
+
+		// この時点で完成していなく、バーが一番下の場合、バーを上に上げるためにどれか一個をバーの下に下げる必要がある。
+		var downs = Util.FindDownsPrevBar(n, f, arr2);
+		if (downs.Count == 0) {
+			// 完成している
+			return move;
+		}
+
+		if (bar == n) {
+			// 一個下げて棒を動かせるようにする
+			int i = downs[0];
+			Util.MoveToNextBar(i, ref bar, move, arr2);
+
+			// あらためて下げないといけないやつを取得
+			downs = Util.FindDownsPrevBar(n, f, arr2);
+		}
+
+		var (ups, _) = Util.FindUps(n, f, arr2);
+
+		// ups < dowsn なら必要なものを上にあげ、そうで無いなら不要なものを下に下げる
+		// up側にはバーを足す必要があるので +1 だが、= の場合は上げて問題無い
+		if (ups.Count < downs.Count) {
+			// donws の先頭位置に移動すればよい
+			tagD = downs[0];
+			foreach (var i in ups) {
+				Util.MoveToTag(i, tagD, move, arr2);
+				// 上に移動した分目標位置をさげる(下げなくても良い)
+				++tagD;
+			}
+
+			// 最後にバーを動かす
+			Util.MoveBarToTag(ref bar, tagD, move, arr2);
+		} else {
+			// バーの下に移動すればよい
+			int downCount = 0;
+			foreach (var i in downs) {
+				Util.MoveToNextBar(i - downCount, ref bar, move, arr2);
+				++downCount;
+			}
+		}
+
+		return move;
+	}
+}
+
+public static class Util
+{
 	public static void Move(List<int> arr, (int i, int d) move)
 	{
 		var temp = arr[move.i];
@@ -613,122 +855,6 @@ public static class Util
 		arr.Insert(move.d, temp);
 	}
 
-	public static (List<(int i, int d)>[][] movess, double[,] expss) CalculateExpectedAndMove3(int n)
-	{
-		// 区間Nの長さ1の各窓に対応する黒を0 ~ N - 1、長さNの白をNとする。
-		// 区間の長さが N のとき、紙は N + 1 枚必要。
-		// なので順列は (N + 1)! だが、模様のビットは 2^N
-		int nn = n + 1;
-
-		int factorial = 1;
-		for (int i = 1; i <= nn; i++) {
-			factorial *= i;
-		}
-
-		// 現在の紙の順番が i のとき、模様のビットを j にするための最短手順
-		var movess = new List<(int i, int d)>[factorial][];
-
-		// 模様のビット i から j にするための手順の期待値
-		var countss = Helper.Array2<int>(1 << n, 1 << n, (x, y) => 0);
-		var expss = Helper.Array2<double>(1 << n, 1 << n, (x, y) => 0);
-
-		foreach (var arr in Permutation.All(nn, -1)) {
-			var moves = CalculateOneMoves3(n, arr);
-
-			// 現在の並び順で出来る紙に対応するビット
-			BitFlag cur = CreateBit(arr);
-			int index = (int)Permutation.ToIndex(arr);
-			movess[index] = moves;
-			foreach (var f in BitFlag.All(n)) {
-				countss[cur, f] += 1;
-				expss[cur, f] += moves[f].Count;
-			}
-		}
-
-		foreach (var f in BitFlag.All(n)) {
-			foreach (var g in BitFlag.All(n)) {
-				expss[f, g] /= countss[f, g];
-			}
-		}
-
-		return (movess, expss);
-	}
-
-	public static List<(int i, int d)>[] CalculateOneMoves3(int n, int[] arr)
-	{
-		int nn = n + 1;
-
-		var moves = Helper.Array1<List<(int i, int d)>>(1 << n, x => null);
-		foreach (var f in BitFlag.All(n)) {
-			moves[f] = CalculateOneMoveCore3(f, arr, n);
-		}
-
-		return moves;
-	}
-
-	public static List<(int i, int d)> CalculateOneMoveCore3(BitFlag f, int[] arr, int n)
-	{
-		var src = Util.CreateBit(arr);
-		if (src == f) {
-			return [];
-		}
-
-		var arr2 = arr.ToList();
-		// arr を前からみて、fが完成するまで進む。
-		// それより前にバーがあったら、バーをその後ろに移動しなくては行けない。
-		var (tagD, bar) = FindBottomNeedBlock(n, f, arr2);
-
-		var move = new List<(int i, int d)>();
-		if (bar != -1) {
-			// バーの下のブロックは上げれないので、バーを下げるしかない
-			MoveBarToTag(ref bar, tagD, move, arr2);
-		} else {
-			// 棒を探す
-			bar = FindBar(n, arr2);
-		}
-
-		// この時点で完成していなく、バーが一番下の場合、バーを上に上げるためにどれか一個をバーの下に下げる必要がある。
-		var downs = FindDownsPrevBar(n, f, arr2);
-		if (downs.Count == 0) {
-			// 完成している
-			return move;
-		}
-
-		if (bar == n) {
-			// 一個下げて棒を動かせるようにする
-			int i = downs[0];
-			MoveToNextBar(i, ref bar, move, arr2);
-
-			// あらためて下げないといけないやつを取得
-			downs = FindDownsPrevBar(n, f, arr2);
-		}
-
-		var (ups, _) = FindUps(n, f, arr2);
-
-		// ups < dowsn なら必要なものを上にあげ、そうで無いなら不要なものを下に下げる
-		// up側にはバーを足す必要があるので +1 だが、= の場合は上げて問題無い
-		if (ups.Count < downs.Count) {
-			// donws の先頭位置に移動すればよい
-			tagD = downs[0];
-			foreach (var i in ups) {
-				MoveToTag(i, tagD, move, arr2);
-				// 上に移動した分目標位置をさげる(下げなくても良い)
-				++tagD;
-			}
-
-			// 最後にバーを動かす
-			MoveBarToTag(ref bar, tagD, move, arr2);
-		} else {
-			// バーの下に移動すればよい
-			int downCount = 0;
-			foreach (var i in downs) {
-				MoveToNextBar(i - downCount, ref bar, move, arr2);
-				++downCount;
-			}
-		}
-
-		return move;
-	}
 
 	public static BitFlag CreateBit(IList<int> arr)
 	{
@@ -757,7 +883,7 @@ public static class Util
 		return f;
 	}
 
-	private static int FindBar(int n, IList<int> arr)
+	public static int FindBar(int n, IList<int> arr)
 	{
 		int nn = n + 1;
 		for (int i = 0; i < nn; i++) {
@@ -771,7 +897,7 @@ public static class Util
 
 	// 必要な模様を完成させるのに必要な一番下のブロックの位置を探す
 	// そこまでにバーがあったらバーの位置も。無かったら -1
-	private static (int bottom, int bar) FindBottomNeedBlock(
+	public static (int bottom, int bar) FindBottomNeedBlock(
 		int n, BitFlag f, IList<int> arr)
 	{
 		int nn = n + 1;
@@ -801,7 +927,7 @@ public static class Util
 	}
 
 	// バーより上にある不要なブロックを探す
-	private static List<int> FindDownsPrevBar(int n, BitFlag f, IList<int> arr)
+	public static List<int> FindDownsPrevBar(int n, BitFlag f, IList<int> arr)
 	{
 		int nn = n + 1;
 		var downs = new List<int>();
@@ -820,7 +946,7 @@ public static class Util
 		return downs;
 	}
 
-	private static (List<int> ups, int bar) FindUps(int n, BitFlag f, IList<int> arr)
+	public static (List<int> ups, int bar) FindUps(int n, BitFlag f, IList<int> arr)
 	{
 		int nn = n + 1;
 		var ups = new List<int>();
@@ -844,7 +970,7 @@ public static class Util
 	}
 
 	// 指定した(バーより上にある)ブロックをバーの一個下に動かす
-	private static void MoveToNextBar(
+	public static void MoveToNextBar(
 		int i, ref int bar, List<(int i, int d)> move, List<int> arr)
 	{
 		int j = i;
@@ -854,7 +980,7 @@ public static class Util
 		--bar;
 	}
 
-	private static void MoveBarToTag(ref int bar, int tagD, List<(int i, int d)> move, List<int> arr)
+	public static void MoveBarToTag(ref int bar, int tagD, List<(int i, int d)> move, List<int> arr)
 	{
 		if (bar == tagD) {
 			return;
@@ -865,7 +991,7 @@ public static class Util
 		bar = tagD;
 	}
 
-	private static void MoveToTag(int i, int tagD, List<(int i, int d)> move, List<int> arr)
+	public static void MoveToTag(int i, int tagD, List<(int i, int d)> move, List<int> arr)
 	{
 		if (i == tagD) {
 			return;
