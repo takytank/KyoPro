@@ -56,7 +56,7 @@ public class Program
 
 		var pre = new Precalculate(input);
 
-		var best = DoPlan6(isLocal, sw, rnd, input, info, pre);
+		var best = DoPlan4(isLocal, sw, rnd, input, info, pre);
 
 		input.Output(best);
 		if (isLocal) {
@@ -544,8 +544,6 @@ public class Precalculate
 		(_movess4, _expss4) = CalculateExpectedAndMove3(4);
 		(_movess6, _expss6) = CalculateExpectedAndMove3(6);
 
-		_expss4 = CalculateExpected4(4);
-
 		int factorial8 = 1;
 		for (int i = 1; i <= 9; i++) {
 			factorial8 *= i;
@@ -790,13 +788,10 @@ public class Precalculate
 		if (bar != -1) {
 			// バーの下のブロックは上げれないので、バーを下げるしかない
 			Util.MoveBarToTag(ref bar, tagD, move, arr2);
-		} else {
-			// 棒を探す
-			bar = Util.FindBar(n, arr2);
 		}
 
 		// この時点で完成していなく、バーが一番下の場合、バーを上に上げるためにどれか一個をバーの下に下げる必要がある。
-		var downs = Util.FindDownsPrevBar(n, f, arr2);
+		(var downs, bar) = Util.FindDownsPrevBar(n, f, arr2);
 		if (downs.Count == 0) {
 			// 完成している
 			return move;
@@ -808,10 +803,14 @@ public class Precalculate
 			Util.MoveToNextBar(i, ref bar, move, arr2);
 
 			// あらためて下げないといけないやつを取得
-			downs = Util.FindDownsPrevBar(n, f, arr2);
+			downs = Util.FindDownsPrevBar(n, f, arr2).downs;
+			if (downs.Count == 0) {
+				// 完成している
+				return move;
+			}
 		}
 
-		var (ups, _) = Util.FindUps(n, f, arr2);
+		var ups = Util.FindUps(n, f, arr2, downs[0]);
 
 		// ups < dowsn なら必要なものを上にあげ、そうで無いなら不要なものを下に下げる
 		// up側にはバーを足す必要があるので +1 だが、= の場合は上げて問題無い
@@ -927,36 +926,32 @@ public static class Util
 	}
 
 	// バーより上にある不要なブロックを探す
-	public static List<int> FindDownsPrevBar(int n, BitFlag f, IList<int> arr)
+	public static (List<int> downs, int bar) FindDownsPrevBar(int n, BitFlag f, IList<int> arr)
 	{
 		int nn = n + 1;
 		var downs = new List<int>();
+		int bar = -1;
 
 		for (int i = 0; i < nn; i++) {
 			if (arr[i] == n) {
+				bar = i;
 				break;
 			}
 
-			if (f.HasBit(arr[i])) {
-			} else {
+			if (f.HasBit(arr[i]) == false) {
 				downs.Add(i);
 			}
 		}
 
-		return downs;
+		return (downs, bar);
 	}
 
-	public static (List<int> ups, int bar) FindUps(int n, BitFlag f, IList<int> arr)
+	public static List<int> FindUps(int n, BitFlag f, IList<int> arr, int start)
 	{
 		int nn = n + 1;
 		var ups = new List<int>();
-		int bar = 0;
 		bool isDown = false;
-		for (int i = 0; i < nn; i++) {
-			if (arr[i] == n) {
-				bar = i;
-			}
-
+		for (int i = start; i < nn; i++) {
 			if (f.HasBit(arr[i])) {
 				if (isDown) {
 					ups.Add(i);
@@ -966,7 +961,7 @@ public static class Util
 			}
 		}
 
-		return (ups, bar);
+		return ups;
 	}
 
 	// 指定した(バーより上にある)ブロックをバーの一個下に動かす
