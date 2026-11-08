@@ -680,26 +680,26 @@ public class Input
 
 public class Precalculate
 {
-	private List<(int i, int d)>[,] _movess2;
-	private double[,] _expss2;
+	private Array2D<List<(int i, int d)>> _movess2;
+	private Array2D<double> _expss2;
 
-	private List<(int i, int d)>[,] _movess3;
-	private double[,] _expss3;
+	private Array2D<List<(int i, int d)>> _movess3;
+	private Array2D<double> _expss3;
 
-	private List<(int i, int d)>[,] _movess4;
-	private double[,] _expss4;
+	private Array2D<List<(int i, int d)>> _movess4;
+	private Array2D<double> _expss4;
 
-	private List<(int i, int d)>[,] _movess5;
-	private double[,] _expss5;
+	private Array2D<List<(int i, int d)>> _movess5;
+	private Array2D<double> _expss5;
 
-	private List<(int i, int d)>[,] _movess6;
-	private double[,] _expss6;
+	private Array2D<List<(int i, int d)>> _movess6;
+	private Array2D<double> _expss6;
 
-	private List<(int i, int d)>[,] _movess7;
-	private double[,] _expss7;
+	private Array2D<List<(int i, int d)>> _movess7;
+	private Array2D<double> _expss7;
 
-	private List<(int i, int d)>[,] _movess8;
-	private double[,] _expss8;
+	private Array2D<List<(int i, int d)>> _movess8;
+	private Array2D<double> _expss8;
 
 	public Precalculate(Input input)
 	{
@@ -714,7 +714,7 @@ public class Precalculate
 			factorial7 *= i;
 		}
 
-		_movess7 = new List<(int i, int d)>[factorial7, 1 << 7];
+		_movess7 = new Array2D<List<(int i, int d)>>(factorial7, 1 << 7);
 		_expss7 = CalculateExpected4(7);
 
 		int factorial8 = 1;
@@ -722,11 +722,11 @@ public class Precalculate
 			factorial8 *= i;
 		}
 
-		//_movess8 = new List<(int i, int d)>[factorial8, 1 << 8];
+		//_movess8 = new Array2D<List<(int i, int d)>>(factorial8, 1 << 8);
 		//_expss8 = CalculateExpected4(8);
 	}
 
-	private List<(int i, int d)>[,] Moves(int length)
+	private Array2D<List<(int i, int d)>> Moves(int length)
 	{
 		return length switch {
 			2 => _movess2,
@@ -754,7 +754,7 @@ public class Precalculate
 
 	public double GetExpss(int length, BitFlag src, BitFlag dst)
 	{
-		double[,] expss = null;
+		Array2D<double> expss = null;
 		switch (length) {
 			case 2:
 				expss = _expss2;
@@ -785,7 +785,7 @@ public class Precalculate
 	}
 
 
-	public (List<(int i, int d)>[,] movess, double[,] expss) CalculateExpectedAndMove3(int n)
+	public (Array2D<List<(int i, int d)>> movess, Array2D<double> expss) CalculateExpectedAndMove3(int n)
 	{
 		// 区間Nの長さ1の各窓に対応する黒を0 ~ N - 1、長さNの白をNとする。
 		// 区間の長さが N のとき、紙は N + 1 枚必要。
@@ -798,11 +798,11 @@ public class Precalculate
 		}
 
 		// 現在の紙の順番が i のとき、模様のビットを j にするための最短手順
-		var movess = Helper.Array2<List<(int i, int d)>>(factorial, 1 << n, (x, y) => null);
+		var movess = new Array2D<List<(int i, int d)>>(factorial, 1 << n);
 
 		// 模様のビット i から j にするための手順の期待値
-		var countss = Helper.Array2<int>(1 << n, 1 << n, (x, y) => 0);
-		var expss = Helper.Array2<double>(1 << n, 1 << n, (x, y) => 0);
+		var countss = new Array2D<int>(1 << n, 1 << n);
+		var expss = new Array2D<double>(1 << n, 1 << n);
 
 		foreach (var arr in Permutation.All(nn, -1)) {
 			var moves = CalculateOneMoves3(n, arr);
@@ -826,7 +826,7 @@ public class Precalculate
 		return (movess, expss);
 	}
 
-	public double[,] CalculateExpected4(int n)
+	public Array2D<double> CalculateExpected4(int n)
 	{
 		// 区間Nの長さ1の各窓に対応する黒を0 ~ N - 1、長さNの白をNとする。
 		// 区間の長さが N のとき、紙は N + 1 枚必要。
@@ -840,7 +840,7 @@ public class Precalculate
 
 		var movess = Moves(n);
 		// 模様のビット i から j にするための手順の期待値
-		var expss = Helper.Array2<double>(1 << n, 1 << n, (x, y) => 0);
+		var expss = new Array2D<double>(1 << n, 1 << n);
 		var cache = new HashMap<(int fbc, int fwc, int cbc, int cwc), double>(x => 0);
 		foreach (var f in BitFlag.All(n)) {
 			var blackFs = new List<int>();
