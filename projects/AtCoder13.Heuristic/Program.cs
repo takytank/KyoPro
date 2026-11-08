@@ -56,7 +56,7 @@ public class Program
 
 		var pre = new Precalculate(input);
 
-		var best = DoPlan4(isLocal, sw, rnd, input, info, pre);
+		var best = DoPlan7(isLocal, sw, rnd, input, info, pre);
 
 		input.Output(best);
 		if (isLocal) {
@@ -381,6 +381,160 @@ public class Program
 
 		return state;
 	}
+
+	public static State DoPlan7(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info, Precalculate pre)
+	{
+		var state = new State(isLocal, input);
+
+		int n = input.N;
+		int k = input.K;
+		int p = input.P;
+		var papers = new string[input.K];
+		for (int i = 0; i < k; i++) {
+			papers[i] = new string('.', n);
+		}
+
+		int m = 8;
+		var minFs = new (BitFlag f, double exp)[m, n];
+		for (int i = 0; i < n; i++) {
+			for (int l = 2; l < m; l++) {
+				if (i + l > n) {
+					break;
+				}
+
+				var moyouCount = new int[1 << l];
+				for (int j = 0; j < p; j++) {
+					int v = 0;
+					var span = input.A[j].AsSpan().Slice(i, l);
+					for (int s = 0; s < l; s++) {
+						if (span[s] == '1') {
+							v += (1 << s);
+						}
+					}
+
+					moyouCount[v] += 1;
+				}
+
+				BitFlag tag = 0;
+				double min = double.MaxValue;
+				foreach (var f in BitFlag.All(l)) {
+					double exp = 0;
+					foreach (var s in BitFlag.All(l)) {
+						foreach (var t in BitFlag.All(l)) {
+							double sc = moyouCount[s];
+							double tc = moyouCount[t];
+							double temp = sc * tc * pre.GetExpss(l, s ^ f, t ^ f);
+
+							exp += temp;
+						}
+					}
+
+					if (exp < min) {
+						min = exp;
+						tag = f;
+					}
+				}
+
+				minFs[l, i] = (tag, min);
+			}
+		}
+
+		var dp = new double[n + 1].Fill(double.MaxValue);
+		dp[0] = 0;
+		var prevs = new (int l, BitFlag f)[n + 1].Fill((-1, 0));
+		for (int i = 0; i < n; i++) {
+			for (int l = 2; l < m; l++) {
+				int ni = i + l;
+				if (ni > n) {
+					break;
+				}
+
+				var (f, exp) = minFs[l, i];
+				double nex = dp[i] + exp;
+				if (nex < dp[ni]) {
+					dp[ni] = nex;
+					prevs[ni] = (l, f);
+				}
+			}
+		}
+
+		var list = new List<(int l, BitFlag f)>();
+		int tagN = n;
+		while (prevs[tagN].l != -1) {
+			var (l, f) = prevs[tagN];
+			list.Add((l, f));
+			tagN -= l;
+		}
+
+		list.Reverse();
+
+		var bars = new BitFlag[list.Count + 1];
+		int ii = -1;
+		int pi = 0;
+		{
+			int i = 0;
+			foreach (var (l, f) in list) {
+				++ii;
+				var bar = new char[n].Fill('.');
+				for (int j = 0; j < l; j++) {
+					int jj = i + j;
+					var temp = new char[n].Fill('.');
+					if (f.HasBit(j)) {
+						temp[jj] = '0';
+						bar[jj] = '1';
+					} else {
+						temp[jj] = '1';
+						bar[jj] = '0';
+					}
+
+					papers[pi] = new string(temp);
+					++pi;
+				}
+
+				bars[ii] = f;
+				papers[pi] = new string(bar);
+				++pi;
+				i += l;
+			}
+		}
+
+		state.Initialize(papers);
+
+		for (int turn = 0; turn < input.R; turn++) {
+			int a = input.InputOrder();
+
+			var tag = input.A[a];
+			ii = -1;
+			pi = 0;
+			int i = 0;
+			foreach (var (l, f) in list) {
+				++ii;
+				var span = tag.AsSpan().Slice(i, l);
+
+				int pc = l + 1;
+				var arr = new int[pc];
+				for (int j = 0; j < pc; j++) {
+					arr[j] = state.Papers[pi + j].i - pi;
+				}
+
+				var dst = Util.CreateBit(span) ^ bars[ii];
+				var moves = pre.TryGetMoves(l, arr, dst);
+
+				foreach (var (mi, d) in moves) {
+					int j = pi + mi;
+					int jj = d + pi;
+					state.DoOne((state.Papers[j].i, j, jj));
+				}
+
+				pi += l + 1;
+				i += l;
+			}
+
+			state.Check(a);
+		}
+
+		return state;
+	}
 }
 
 public class State
@@ -529,11 +683,20 @@ public class Precalculate
 	private List<(int i, int d)>[,] _movess2;
 	private double[,] _expss2;
 
+	private List<(int i, int d)>[,] _movess3;
+	private double[,] _expss3;
+
 	private List<(int i, int d)>[,] _movess4;
 	private double[,] _expss4;
 
+	private List<(int i, int d)>[,] _movess5;
+	private double[,] _expss5;
+
 	private List<(int i, int d)>[,] _movess6;
 	private double[,] _expss6;
+
+	private List<(int i, int d)>[,] _movess7;
+	private double[,] _expss7;
 
 	private List<(int i, int d)>[,] _movess8;
 	private double[,] _expss8;
@@ -541,24 +704,37 @@ public class Precalculate
 	public Precalculate(Input input)
 	{
 		(_movess2, _expss2) = CalculateExpectedAndMove3(2);
+		(_movess3, _expss3) = CalculateExpectedAndMove3(3);
 		(_movess4, _expss4) = CalculateExpectedAndMove3(4);
+		(_movess5, _expss5) = CalculateExpectedAndMove3(5);
 		(_movess6, _expss6) = CalculateExpectedAndMove3(6);
+
+		int factorial7 = 1;
+		for (int i = 1; i <= 8; i++) {
+			factorial7 *= i;
+		}
+
+		_movess7 = new List<(int i, int d)>[factorial7, 1 << 7];
+		_expss7 = CalculateExpected4(7);
 
 		int factorial8 = 1;
 		for (int i = 1; i <= 9; i++) {
 			factorial8 *= i;
 		}
 
-		_movess8 = new List<(int i, int d)>[factorial8, 1 << 8];
-		_expss8 = CalculateExpected4(8);
+		//_movess8 = new List<(int i, int d)>[factorial8, 1 << 8];
+		//_expss8 = CalculateExpected4(8);
 	}
 
 	private List<(int i, int d)>[,] Moves(int length)
 	{
 		return length switch {
 			2 => _movess2,
+			3 => _movess3,
 			4 => _movess4,
+			5 => _movess5,
 			6 => _movess6,
+			7 => _movess7,
 			8 => _movess8,
 			_ => null,
 		};
@@ -583,11 +759,20 @@ public class Precalculate
 			case 2:
 				expss = _expss2;
 				break;
+			case 3:
+				expss = _expss3;
+				break;
 			case 4:
 				expss = _expss4;
 				break;
+			case 5:
+				expss = _expss5;
+				break;
 			case 6:
 				expss = _expss6;
+				break;
+			case 7:
+				expss = _expss7;
 				break;
 			case 8:
 				expss = _expss8;
