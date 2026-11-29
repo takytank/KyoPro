@@ -24,12 +24,13 @@ public class Program
 				lock (locker) {
 					var status = new List<string> {
 						$"{i:d4}:",
-						$"N={input.N:d2}",
+						//$"N={input.N:d2}",
 						$"S={input.S:d19}",
 						$"loop={info.Loop:d8}",
 						$"up={info.Up:d4}",
 						$"K={info.K:d8}",
-						$"ans={info.Sum:d19}",
+						//$"ans={info.Sum:d19}",
+						$"err={info.Error:d19}",
 						$"score={info.Score:d5}",
 						$"elapsed={info.Elapsed:d4}",
 					};
@@ -55,12 +56,13 @@ public class Program
 		var input = new Input(io, isLocal);
 		var info = new Information();
 
-		var best = DoPlan1(isLocal, sw, rnd, input, info);
+		var best = DoPlan4(isLocal, sw, rnd, input, info);
 
 		info.K = best.K;
 		input.Output(best);
 		if (isLocal) {
-			(info.Score, info.Sum) = best.CalculateScore();
+			(info.Score, info.Sum) = (best.Score, best.Sub);
+			info.Error = Math.Abs(info.Sum - input.S);
 		}
 
 		info.Elapsed = sw.ElapsedMilliseconds;
@@ -88,6 +90,135 @@ public class Program
 		state.K = ret.i;
 		return state;
 	}
+
+	static State DoPlan2(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	{
+		var state = new State(isLocal, input);
+
+		int n = input.N;
+		int bit = 4;
+		for (int i = 0; i < n; i++) {
+			int ii = i / bit;
+			state.A[i] = (1 << ii) * ((i % bit) + 1);
+		}
+
+		int max = 1 << 18;
+		var ret = TernarySearch.Max(0, max, mid => {
+			state.K = mid;
+			var score = state.CalculateScore().score;
+			return score;
+		});
+
+		state.K = ret.i;
+		return state;
+	}
+
+	static State DoPlan3(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	{
+		var state = new State(isLocal, input);
+
+		int n = input.N;
+		state.A[0] = 1;
+		for (int i = 1; i < n; i++) {
+			state.A[i] = state.A[i - 1] + i;
+		}
+
+		int max = 1 << 15;
+		var ret = TernarySearch.Max(0, max, mid => {
+			state.K = mid;
+			var score = state.CalculateScore().score;
+			return score;
+		});
+
+		state.K = ret.i;
+
+		var (maxSore, maxSum) = state.CalculateScore();
+
+		var best = state;
+		state = best.Clone();
+
+		for (int i = 0; i < 100; i++) {
+			int tag = rnd.Next(0, n);
+			state.A[tag] += 1;
+			var temp = state.CalculateScore();
+			if (temp.score > maxSore) {
+				maxSore = temp.score;
+				best = state;
+				state = best.Clone();
+				++info.Up;
+				continue;
+			}
+
+			state.K++;
+			var temp2 = state.CalculateScore();
+			if (temp2.score > maxSore) {
+				maxSore = temp2.score;
+				best = state;
+				state = best.Clone();
+				++info.Up;
+				continue;
+			}
+
+			if (temp.score > temp2.score) {
+				state.K--;
+			}
+		}
+
+		return state;
+	}
+
+	static State DoPlan4(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	{
+		int n = input.N;
+
+		var state = DoCore(4);
+		var temp = DoCore(3);
+		if (state.Score < temp.Score) {
+			state = temp;
+		}
+
+		State DoCore(int bit)
+		{
+			var state = new State(isLocal, input);
+			int maxA = 1048576;
+			for (int i = 0; i < n; i++) {
+				int ii = i / bit;
+				state.A[i] = (1 << ii) * ((i % bit) + 1);
+				if (state.A[i] > maxA) {
+					state.A[i] %= maxA;
+					if (state.A[i] == 0) {
+						state.A[i] = 1;
+					}
+				}
+			}
+
+			int max = 1 << 20;
+			state.K = max;
+			var dp = state.DP();
+
+			long sum = 0;
+			for (int j = 0; j < max; j++) {
+				long next = sum + dp[n, j];
+				if (next >= input.S) {
+					if (Math.Abs(next - input.S) < Math.Abs(sum - input.S)) {
+						state.K = j;
+					} else {
+						state.K = j - 1;
+					}
+
+					break;
+				}
+
+				sum = next;
+			}
+
+			state.CalculateScore(dp);
+
+			return state;
+		}
+
+		return state;
+	}
 }
 
 public class State
@@ -98,6 +229,9 @@ public class State
 	public int K { get; set; }
 	public int[] A { get; private set; }
 
+	public long Score { get; private set; }
+	public long Sub { get; private set; }
+
 	public State(bool isLocal, Input input)
 	{
 		_isLocal = isLocal;
@@ -107,10 +241,17 @@ public class State
 		A = new int[input.N];
 	}
 
-	public (long score, long sum) CalculateScore()
+	public State Clone()
 	{
-		long score = 0;
+		var clone = new State(_isLocal, _input);
+		clone.K = K;
+		Array.Copy(A, clone.A, _input.N);
 
+		return clone;
+	}
+
+	public long[,] DP()
+	{
 		var (n, k) = (_input.N, K);
 		var dp = new long[n + 1, k + 1];
 		dp[0, 0] = 1;
@@ -124,6 +265,20 @@ public class State
 			}
 		}
 
+		return dp;
+	}
+
+	public (long score, long sum) CalculateScore()
+	{
+		var dp = DP();
+		return CalculateScore(dp);
+	}
+
+	public (long score, long sum) CalculateScore(long[,] dp)
+	{
+		long score = 0;
+
+		var (n, k) = (_input.N, K);
 		long sum = 0;
 		for (int j = 0; j <= k; j++) {
 			sum += dp[n, j];
@@ -135,6 +290,8 @@ public class State
 			score = (long)Math.Floor(1e3 * (60 - Math.Log2(Math.Abs(sum - _input.S) + 1)));
 		}
 
+		Score = score;
+		Sub = sum;
 		return (score, sum);
 	}
 }
@@ -149,6 +306,7 @@ public class Information
 
 	public int K { get; set; } = 0;
 	public long Sum { get; set; } = 0;
+	public long Error { get; set; } = 0;
 }
 
 public class Input
