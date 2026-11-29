@@ -24,9 +24,12 @@ public class Program
 				lock (locker) {
 					var status = new List<string> {
 						$"{i:d4}:",
-						//$"N={input.N:d2}",
+						$"N={input.N:d2}",
+						$"S={input.S:d19}",
 						$"loop={info.Loop:d8}",
 						$"up={info.Up:d4}",
+						$"K={info.K:d8}",
+						$"ans={info.Sum:d19}",
 						$"score={info.Score:d5}",
 						$"elapsed={info.Elapsed:d4}",
 					};
@@ -47,16 +50,17 @@ public class Program
 		Run(int caseNumber)
 	{
 		var (isLocal, sw, rnd) = HeuristicHelper.Initialize();
-		using var io = HeuristicHelper.CreateIO(@$"D:\kyopro\AtCoder\AHC070\tools\in\", caseNumber);
+		using var io = HeuristicHelper.CreateIO(@$"D:\kyopro\AtCoder\AHC075\tools\in\", caseNumber);
 
 		var input = new Input(io, isLocal);
 		var info = new Information();
 
-		var best = DoPlan0(isLocal, sw, rnd, input, info);
+		var best = DoPlan1(isLocal, sw, rnd, input, info);
 
+		info.K = best.K;
 		input.Output(best);
 		if (isLocal) {
-			info.Score = best.CalculateScore();
+			(info.Score, info.Sum) = best.CalculateScore();
 		}
 
 		info.Elapsed = sw.ElapsedMilliseconds;
@@ -64,10 +68,24 @@ public class Program
 		return (input, info);
 	}
 
-	static State DoPlan0(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	static State DoPlan1(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
 	{
 		var state = new State(isLocal, input);
 
+		int n = input.N;
+		for (int i = 0; i < n; i++) {
+			int ii = i / 10;
+			state.A[i] = 1 << ii;
+		}
+
+		int max = 1 << 14;
+		var ret = TernarySearch.Max(0, max, mid => {
+			state.K = mid;
+			var score = state.CalculateScore().score;
+			return score;
+		});
+
+		state.K = ret.i;
 		return state;
 	}
 }
@@ -77,16 +95,47 @@ public class State
 	private readonly bool _isLocal;
 	private readonly Input _input;
 
+	public int K { get; set; }
+	public int[] A { get; private set; }
+
 	public State(bool isLocal, Input input)
 	{
 		_isLocal = isLocal;
 		_input = input;
+
+		K = 0;
+		A = new int[input.N];
 	}
 
-	public long CalculateScore()
+	public (long score, long sum) CalculateScore()
 	{
 		long score = 0;
-		return score;
+
+		var (n, k) = (_input.N, K);
+		var dp = new long[n + 1, k + 1];
+		dp[0, 0] = 1;
+
+		for (int i = 0; i < n; i++) {
+			for (int j = 0; j <= k; j++) {
+				dp[i + 1, j] += dp[i, j];
+				if (j >= A[i]) {
+					dp[i + 1, j] += dp[i, j - A[i]];
+				}
+			}
+		}
+
+		long sum = 0;
+		for (int j = 0; j <= k; j++) {
+			sum += dp[n, j];
+		}
+
+		if (sum == _input.S) {
+			score = (long)Math.Floor(1e3 * (260 - 10 * Math.Log2(k)));
+		} else {
+			score = (long)Math.Floor(1e3 * (60 - Math.Log2(Math.Abs(sum - _input.S) + 1)));
+		}
+
+		return (score, sum);
 	}
 }
 
@@ -98,6 +147,8 @@ public class Information
 	public int Up { get; set; } = 0;
 	public long Elapsed { get; set; } = 0;
 
+	public int K { get; set; } = 0;
+	public long Sum { get; set; } = 0;
 }
 
 public class Input
@@ -105,19 +156,126 @@ public class Input
 	private readonly IOManager _io;
 	private readonly bool _isLocal;
 
+	public int N { get; }
+	public long S { get; }
+
 	public Input(IOManager io, bool isLocal)
 	{
 		_io = io;
 		_isLocal = isLocal;
+
+		N = io.Int();
+		S = io.Long();
 	}
 
 	public void Output(State state)
 	{
+		_io.WriteLine(state.K);
+		_io.Join(state.A);
 	}
 }
 
 // 以下は共通ライブラリー。 https://github.com/takytank/KyoProLib
 // 明示的な指示があるまで変更してはいけない。
+
+public static class TernarySearch
+{
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static (double i, double min) MinDouble(double left, double right, Func<double, double> f, double delta)
+	{
+		while (right - left > delta) {
+			double cl = (left * 2 + right) / 3;
+			double cr = (left + right * 2) / 3;
+			if (f(cl) > f(cr)) {
+				left = cl;
+			} else {
+				right = cr;
+			}
+		}
+
+		return (left, f(left));
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static (double i, double max) MaxDouble(double left, double right, Func<double, double> f, double delta)
+	{
+		while (right - left > delta) {
+			double cl = (left * 2 + right) / 3;
+			double cr = (left + right * 2) / 3;
+			if (f(cl) < f(cr)) {
+				left = cl;
+			} else {
+				right = cr;
+			}
+		}
+
+		return (left, f(left));
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static (int i, long min) Min(int left, int right, Func<int, long> f)
+	{
+		while (right - left > 1) {
+			int cl = (left * 2 + right) / 3;
+			int cr = (left + right * 2) / 3;
+			if (f(cl) > f(cr)) {
+				left = cl;
+			} else {
+				right = cr;
+			}
+
+			if (right - left == 2) {
+				if (f(left) < f(left + 1)) {
+					right = left + 1;
+				} else {
+					left++;
+				}
+
+				break;
+			}
+		}
+
+		long lv = f(left);
+		long rv = f(right);
+		if (lv < rv) {
+			return (left, lv);
+		} else {
+			return (right, rv);
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static (int i, long max) Max(int left, int right, Func<int, long> f)
+	{
+		while (right - left > 1) {
+			int cl = (left * 2 + right) / 3;
+			int cr = (left + right * 2) / 3;
+			if (f(cl) < f(cr)) {
+				left = cl;
+			} else {
+				right = cr;
+			}
+
+			if (right - left == 2) {
+				if (f(left) > f(left + 1)) {
+					right = left + 1;
+				} else {
+					left++;
+				}
+
+				break;
+			}
+		}
+
+		long lv = f(left);
+		long rv = f(right);
+		if (lv > rv) {
+			return (left, lv);
+		} else {
+			return (right, rv);
+		}
+	}
+}
 
 [Flags]
 public enum Direction4
