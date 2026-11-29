@@ -56,7 +56,7 @@ public class Program
 		var input = new Input(io, isLocal);
 		var info = new Information();
 
-		var best = DoPlan4(isLocal, sw, rnd, input, info);
+		var best = DoPlan5(isLocal, sw, rnd, input, info);
 
 		info.K = best.K;
 		input.Output(best);
@@ -68,103 +68,6 @@ public class Program
 		info.Elapsed = sw.ElapsedMilliseconds;
 
 		return (input, info);
-	}
-
-	static State DoPlan1(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
-	{
-		var state = new State(isLocal, input);
-
-		int n = input.N;
-		for (int i = 0; i < n; i++) {
-			int ii = i / 10;
-			state.A[i] = 1 << ii;
-		}
-
-		int max = 1 << 14;
-		var ret = TernarySearch.Max(0, max, mid => {
-			state.K = mid;
-			var score = state.CalculateScore().score;
-			return score;
-		});
-
-		state.K = ret.i;
-		return state;
-	}
-
-	static State DoPlan2(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
-	{
-		var state = new State(isLocal, input);
-
-		int n = input.N;
-		int bit = 4;
-		for (int i = 0; i < n; i++) {
-			int ii = i / bit;
-			state.A[i] = (1 << ii) * ((i % bit) + 1);
-		}
-
-		int max = 1 << 18;
-		var ret = TernarySearch.Max(0, max, mid => {
-			state.K = mid;
-			var score = state.CalculateScore().score;
-			return score;
-		});
-
-		state.K = ret.i;
-		return state;
-	}
-
-	static State DoPlan3(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
-	{
-		var state = new State(isLocal, input);
-
-		int n = input.N;
-		state.A[0] = 1;
-		for (int i = 1; i < n; i++) {
-			state.A[i] = state.A[i - 1] + i;
-		}
-
-		int max = 1 << 15;
-		var ret = TernarySearch.Max(0, max, mid => {
-			state.K = mid;
-			var score = state.CalculateScore().score;
-			return score;
-		});
-
-		state.K = ret.i;
-
-		var (maxSore, maxSum) = state.CalculateScore();
-
-		var best = state;
-		state = best.Clone();
-
-		for (int i = 0; i < 100; i++) {
-			int tag = rnd.Next(0, n);
-			state.A[tag] += 1;
-			var temp = state.CalculateScore();
-			if (temp.score > maxSore) {
-				maxSore = temp.score;
-				best = state;
-				state = best.Clone();
-				++info.Up;
-				continue;
-			}
-
-			state.K++;
-			var temp2 = state.CalculateScore();
-			if (temp2.score > maxSore) {
-				maxSore = temp2.score;
-				best = state;
-				state = best.Clone();
-				++info.Up;
-				continue;
-			}
-
-			if (temp.score > temp2.score) {
-				state.K--;
-			}
-		}
-
-		return state;
 	}
 
 	static State DoPlan4(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
@@ -193,31 +96,211 @@ public class Program
 			}
 
 			int max = 1 << 20;
-			state.K = max;
-			var dp = state.DP();
-
-			long sum = 0;
-			for (int j = 0; j < max; j++) {
-				long next = sum + dp[n, j];
-				if (next >= input.S) {
-					if (Math.Abs(next - input.S) < Math.Abs(sum - input.S)) {
-						state.K = j;
-					} else {
-						state.K = j - 1;
-					}
-
-					break;
-				}
-
-				sum = next;
-			}
-
-			state.CalculateScore(dp);
+			CalcByDP(input, state, max);
 
 			return state;
 		}
 
 		return state;
+	}
+
+	static State DoPlan5(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	{
+		int n = input.N;
+
+		var state = DoCore(4, 0);
+		State temp;
+		if (input.S <= 0028092442232184699) {
+			temp = DoCore(3, 0);
+		} else if (input.S <= 0244685910500476004) {
+			temp = DoCore(3, 1);
+		} else if (input.S >= 0812581727151045370) {
+			temp = DoCore(4, 0, muls: true, twice: true);
+		} else {
+			temp = DoCore(3, 1, muls: false);
+		}
+
+		if (state.Score < temp.Score) {
+			state = temp;
+			++info.Up;
+		}
+
+		if (input.S <= 0028092442232184699) {
+			temp = DoCore(3, 0, twice: true);
+		} else if (input.S <= 0244685910500476004) {
+			temp = DoCore(3, 1, twice: true);
+		} else if (input.S >= 0812581727151045370) {
+			temp = DoCore(4, 0, muls: true, twice: true);
+		} else {
+			temp = DoCore(3, 1, muls: false, twice: true);
+		}
+
+		if (state.Score < temp.Score) {
+			state = temp;
+			info.Up += 10;
+		}
+
+		State DoCore(int fbit, int offset, bool muls = true, bool twice = false)
+		{
+			var state = new State(isLocal, input);
+			int maxA = 1048576;
+			int bit = fbit;
+			int count = 0;
+			int sign = 1;
+			for (int i = 0; i < n; i++) {
+				int ii = i / bit;
+				state.A[i] = muls
+					? (1 << ii) * ((i % bit) + 1)
+					: (1 << ii);
+				if (twice) {
+					int add = rnd.Next(0, state.A[i] / 2);
+					state.A[i] += add;
+				}
+
+				if (state.A[i] > maxA) {
+					state.A[i] %= maxA;
+					if (state.A[i] == 0) {
+						state.A[i] = 1;
+					}
+				}
+
+				++count;
+				if (bit == count) {
+					bit += offset * sign;
+					sign *= -1;
+					count = 0;
+				}
+			}
+
+			int max = 1 << 20;
+			CalcByDP(input, state, max);
+
+			return state;
+		}
+
+		return state;
+	}
+
+	static State DoPlan6(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	{
+		int maxK = 100000;
+		int maxA = 1048576;
+
+		int n = input.N;
+
+		var state = new State(isLocal, input);
+		{
+			int v1 = maxK / n;
+			int v2 = v1 + 1;
+			int rem = maxK % n;
+			for (int i = 0; i < n; i++) {
+				if (i < rem) {
+					state.A[i] = v2;
+				} else {
+					state.A[i] = v1;
+				}
+			}
+
+			for (int i = 0; i < 10000; i++) {
+				int p = rnd.Next(0, n);
+				int q = rnd.Next(0, n);
+				while (p == q) {
+					q = rnd.Next(0, n);
+				}
+
+				int add = rnd.Next(0, v1 / 2);
+				if (state.A[p] > add && state.A[q] < maxA - add) {
+					state.A[p] -= add;
+					state.A[q] += add;
+				}
+			}
+		}
+
+		CalcByDP(input, state, maxK);
+
+		var fist = state.Clone();
+		var best = state;
+		long bestScore = best.Score;
+		for (int i = 0; i < 20; i++) {
+			double rate = rnd.NextDouble() * 0.3 + 0.7;
+			Core(rate);
+		}
+
+		void Core(double rate)
+		{
+			double mul = (double)maxK / best.K * rate;
+			state = fist.Clone();
+			for (int i = 0; i < n; i++) {
+				int v = state.A[i];
+				v = (int)(v * mul);
+				state.A[i] = v;
+			}
+
+			{
+				CalcByDP(input, state, maxK);
+				if (state.Score > bestScore) {
+					best = state;
+					bestScore = best.Score;
+					++info.Up;
+				}
+			}
+		}
+
+		/*
+		
+		long bestScore = best.Score;
+		state = best.Clone();
+		int limit = 0;
+		while (sw.ElapsedMilliseconds < limit) {
+			++info.Loop;
+			int p = rnd.Next(0, n);
+			while (state.A[p] <= 1) {
+				p = rnd.Next(0, n);
+			}
+
+			int q = rnd.Next(0, n);
+			while (p == q) {
+				q = rnd.Next(0, n);
+			}
+
+			state.A[p] -= 1;
+			state.A[q] += 1;
+
+			CalcByDP(input, state, maxK);
+			if (state.Score > bestScore) {
+				best = state;
+				bestScore = best.Score;
+				state = best.Clone();
+				++info.Up;
+			}
+		}*/
+
+		return best;
+	}
+
+	static void CalcByDP(Input input, State state, int maxK)
+	{
+		int n = input.N;
+		state.K = maxK;
+		var dp = state.DP();
+
+		long sum = 0;
+		for (int j = 0; j < maxK; j++) {
+			long next = sum + dp[n, j];
+			if (next >= input.S) {
+				if (Math.Abs(next - input.S) < Math.Abs(sum - input.S)) {
+					state.K = j;
+				} else {
+					state.K = j - 1;
+				}
+
+				break;
+			}
+
+			sum = next;
+		}
+
+		state.CalculateScore(dp);
 	}
 }
 
