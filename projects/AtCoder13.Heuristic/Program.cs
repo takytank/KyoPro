@@ -54,7 +54,7 @@ public class Program
 		var input = new Input(io, isLocal);
 		var info = new Information();
 
-		var best = DoPlan2(isLocal, sw, rnd, input, info);
+		var best = DoPlan3(isLocal, sw, rnd, input, info);
 
 		input.Output(best);
 		if (isLocal) {
@@ -67,68 +67,46 @@ public class Program
 		return (input, info);
 	}
 
-	static State DoPlan1(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	static State DoPlan2(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
 	{
 		var state = new State(isLocal, input);
-
 		int n = input.N;
-		for (int i = 0; i < n; i++) {
-			for (int j = 0; j < n; j++) {
 
-				int backCount = 0;
-				var tempD = Direction4.N;
-				var dsts = new HashSet<(int i, int j)>();
-				foreach (var (a, b) in state.Map[i, j]) {
-					dsts.Add((a, b));
+		var orders = CreateOrder1(input);
+
+		while (true) {
+			var (i, j) = FindTarget(state, orders);
+			if (i == -1) {
+				break;
+			}
+
+			var tempD = FindAvoidDirection(state, i, j, n);
+			int backCount = 0;
+			while (state.Map[i, j].Count > 0) {
+				var (a, b) = state.Map[i, j].Front;
+				if (i == a && j == b) {
+					state.Move(i, j, 1, tempD);
+					++backCount;
+					continue;
 				}
 
-				foreach (var dir in Direction4Extensions.ForEach4()) {
-					var (iii, jjj) = dir.Move(i, j);
-					if (dsts.Contains((iii, jjj))) {
+				var (ii, jj) = (i, j);
+
+				while (ii != a || jj != b) {
+					if (ii != a) {
+						MoveYGreedy1(state, ref ii, jj, a, b);
 						continue;
 					}
 
-					if ((uint)iii < n && (uint)jjj < n) {
-						tempD = dir;
-						break;
+					{
+						MoveXGreedy1(state, ii, ref jj, a, b);
 					}
 				}
+			}
 
-				while (state.Map[i, j].Count > 0) {
-					var (a, b) = state.Map[i, j].Front;
-					if (i == a && j == b) {
-						state.Add(i, j, 1, tempD);
-						var (iii, jjj) = tempD.Move(i, j);
-						++backCount;
-						continue;
-					}
-
-					var (ii, jj) = (i, j);
-					while (ii != a) {
-						if (ii > a) {
-							state.Add(ii, jj, 1, Direction4.U);
-							--ii;
-						} else {
-							state.Add(ii, jj, 1, Direction4.D);
-							++ii;
-						}
-					}
-
-					while (jj != b) {
-						if (jj > b) {
-							state.Add(ii, jj, 1, Direction4.L);
-							--jj;
-						} else {
-							state.Add(ii, jj, 1, Direction4.R);
-							++jj;
-						}
-					}
-				}
-
-				if (backCount > 0) {
-					var (iii, jjj) = tempD.Move(i, j);
-					state.Add(iii, jjj, backCount, tempD.Reverse());
-				}
+			if (backCount > 0) {
+				var (iii, jjj) = tempD.Move(i, j);
+				state.Move(iii, jjj, backCount, tempD.Reverse());
 			}
 		}
 
@@ -136,11 +114,70 @@ public class Program
 		return state;
 	}
 
-	static State DoPlan2(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	static State DoPlan3(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
 	{
 		var state = new State(isLocal, input);
 		int n = input.N;
 
+		var orders = CreateOrder1(input);
+
+		int limit = 2 * n * n * n;
+		while (state.Ops.Count < limit) {
+
+			var (i, j) = FindTarget2(state, orders);
+			if (i == -1) {
+				break;
+			}
+
+			var tempD = FindAvoidDirection(rnd, state, i, j, n);
+			int backCount = 0;
+			while (state.Map[i, j].Count > 0) {
+				bool should = false;
+				foreach (var (aa, bb) in state.Map[i, j]) {
+					if (aa != i || bb != j) {
+						should = true;
+						break;
+					}
+				}
+
+				if (should == false) {
+					break;
+				}
+
+				var (a, b) = state.Map[i, j].Front;
+				if (i == a && j == b) {
+					if (tempD != Direction4.N) {
+						state.Move(i, j, 1, tempD);
+						++backCount;
+					} else {
+						state.Move(i, j, 1, Direction4Extensions.Random(rnd));
+					}
+
+					continue;
+				}
+
+				var (ii, jj) = (i, j);
+				if (ii != a) {
+					MoveYGreedy1(state, ref ii, jj, a, b);
+					continue;
+				} else if (jj != b) {
+					MoveXGreedy1(state, ii, ref jj, a, b);
+				}
+			}
+
+			if (backCount > 0) {
+				var (iii, jjj) = tempD.Move(i, j);
+				state.Move(iii, jjj, backCount, tempD.Reverse());
+			}
+		}
+
+
+		return state;
+	}
+
+	static List<(int ti, int tj)> CreateOrder1(Input input)
+	{
+		int n = input.N;
 		var orders = new List<(int ti, int tj)>();
 		for (int tti = 0; tti < n / 2; tti++) {
 			int ti = tti;
@@ -160,129 +197,152 @@ public class Program
 			}
 		}
 
+		return orders;
+	}
 
-		while (true) {
-			var (i, j) = (-1, -1);
-			foreach (var (ti, tj) in orders) {
-				var que = state.Map[ti, tj];
-				for (int k = 0; k < que.Count; k++) {
-					if (que[k].a != ti || que[k].b != tj) {
-						(i, j) = (ti, tj);
-						break;
-					}
-				}
-
-				if (i != -1) {
+	static (int i, int j) FindTarget(State state, List<(int ti, int tj)> orders)
+	{
+		var (i, j) = (-1, -1);
+		foreach (var (ti, tj) in orders) {
+			var que = state.Map[ti, tj];
+			for (int k = 0; k < que.Count; k++) {
+				if (que[k].a != ti || que[k].b != tj) {
+					(i, j) = (ti, tj);
 					break;
 				}
 			}
 
-			if (i == -1) {
+			if (i != -1) {
 				break;
-			}
-
-
-			int backCount = 0;
-			var tempD = Direction4.N;
-			var dsts = new HashSet<(int i, int j)>();
-			foreach (var (a, b) in state.Map[i, j]) {
-				dsts.Add((a, b));
-			}
-
-			foreach (var dir in Direction4Extensions.ForEach4()) {
-				var (iii, jjj) = dir.Move(i, j);
-				if (dsts.Contains((iii, jjj))) {
-					continue;
-				}
-
-				if ((uint)iii < n && (uint)jjj < n) {
-					tempD = dir;
-					break;
-				}
-			}
-
-
-			while (state.Map[i, j].Count > 0) {
-				var (a, b) = state.Map[i, j].Front;
-				if (i == a && j == b) {
-					state.Add(i, j, 1, tempD);
-					var (iii, jjj) = tempD.Move(i, j);
-					++backCount;
-					continue;
-				}
-
-				var (ii, jj) = (i, j);
-
-				while (ii != a || jj != b) {
-					var que = state.Map[ii, jj];
-
-					int takeCount = 0;
-					if (ii != a) {
-						if (ii > a) {
-							for (int k = 0; k < que.Count; k++) {
-								if (ii > que[k].a) {
-									++takeCount;
-								} else {
-									break;
-								}
-							}
-
-							state.Add(ii, jj, takeCount, Direction4.U);
-							--ii;
-						} else {
-							for (int k = 0; k < que.Count; k++) {
-								if (ii < que[k].a) {
-									++takeCount;
-								} else {
-									break;
-								}
-							}
-
-							state.Add(ii, jj, takeCount, Direction4.D);
-							++ii;
-						}
-
-						continue;
-					}
-
-					{
-						if (jj > b) {
-							for (int k = 0; k < que.Count; k++) {
-								if (jj > que[k].b) {
-									++takeCount;
-								} else {
-									break;
-								}
-							}
-
-							state.Add(ii, jj, takeCount, Direction4.L);
-							--jj;
-						} else {
-							for (int k = 0; k < que.Count; k++) {
-								if (jj < que[k].b) {
-									++takeCount;
-								} else {
-									break;
-								}
-							}
-
-							state.Add(ii, jj, takeCount, Direction4.R);
-							++jj;
-						}
-					}
-				}
-			}
-
-			if (backCount > 0) {
-				var (iii, jjj) = tempD.Move(i, j);
-				state.Add(iii, jjj, backCount, tempD.Reverse());
 			}
 		}
 
-
-		return state;
+		return (i, j);
 	}
 
+	static (int i, int j) FindTarget2(State state, List<(int ti, int tj)> orders)
+	{
+		var (i, j) = (-1, -1);
+		int maxD = 0;
+		foreach (var (ti, tj) in orders) {
+			var que = state.Map[ti, tj];
+			for (int k = 0; k < que.Count; k++) {
+				if (que[k].a != ti || que[k].b != tj) {
+					int tempD = Math.Max(Math.Abs(que[k].a - ti), Math.Abs(que[k].b - tj));
+					if (tempD > maxD) {
+						maxD = tempD;
+						(i, j) = (ti, tj);
+					}
+				}
+			}
+		}
+
+		return (i, j);
+	}
+
+	static Direction4 FindAvoidDirection(State state, int i, int j, int n)
+	{
+		var tempD = Direction4.N;
+		var dsts = new HashSet<(int i, int j)>();
+		foreach (var (a, b) in state.Map[i, j]) {
+			dsts.Add((a, b));
+		}
+
+		foreach (var dir in Direction4Extensions.ForEach4()) {
+			var (iii, jjj) = dir.Move(i, j);
+			if (dsts.Contains((iii, jjj))) {
+				continue;
+			}
+
+			if ((uint)iii < n && (uint)jjj < n) {
+				tempD = dir;
+				break;
+			}
+		}
+
+		return tempD;
+	}
+
+	static Direction4 FindAvoidDirection(Random rnd, State state, int i, int j, int n)
+	{
+		var tempD = Direction4.N;
+		var dsts = new HashSet<(int i, int j)>();
+		foreach (var (a, b) in state.Map[i, j]) {
+			dsts.Add((a, b));
+		}
+
+		foreach (var dir in Direction4Extensions.ForEach4(rnd)) {
+			var (iii, jjj) = dir.Move(i, j);
+			if (dsts.Contains((iii, jjj))) {
+				continue;
+			}
+
+			if ((uint)iii < n && (uint)jjj < n) {
+				tempD = dir;
+				break;
+			}
+		}
+
+		return tempD;
+	}
+
+	static void MoveYGreedy1(State state, ref int ii, int jj, int a, int b)
+	{
+		int takeCount = 0;
+		var que = state.Map[ii, jj];
+		if (ii > a) {
+			for (int k = 0; k < que.Count; k++) {
+				if (ii > que[k].a) {
+					++takeCount;
+				} else {
+					break;
+				}
+			}
+
+			state.Move(ii, jj, takeCount, Direction4.U);
+			--ii;
+		} else {
+			for (int k = 0; k < que.Count; k++) {
+				if (ii < que[k].a) {
+					++takeCount;
+				} else {
+					break;
+				}
+			}
+
+			state.Move(ii, jj, takeCount, Direction4.D);
+			++ii;
+		}
+	}
+
+	static void MoveXGreedy1(State state, int ii, ref int jj, int a, int b)
+	{
+		int takeCount = 0;
+		var que = state.Map[ii, jj];
+		if (jj > b) {
+			for (int k = 0; k < que.Count; k++) {
+				if (jj > que[k].b) {
+					++takeCount;
+				} else {
+					break;
+				}
+			}
+
+			state.Move(ii, jj, takeCount, Direction4.L);
+			--jj;
+		} else {
+			for (int k = 0; k < que.Count; k++) {
+				if (jj < que[k].b) {
+					++takeCount;
+				} else {
+					break;
+				}
+			}
+
+			state.Move(ii, jj, takeCount, Direction4.R);
+			++jj;
+		}
+	}
 }
 
 public class State
@@ -309,7 +369,7 @@ public class State
 		}
 	}
 
-	public void Add(int i, int j, int k, Direction4 d)
+	public void Move(int i, int j, int k, Direction4 d)
 	{
 		Ops.Add((i, j, k, d));
 
@@ -598,6 +658,7 @@ public static class Direction4Extensions
 {
 	private static readonly int[] _delta4 = [1, 0, -1, 0, 1];
 	public static readonly Direction4[] _delta4Dir = [Direction4.D, Direction4.L, Direction4.U, Direction4.R];
+	private static int[] _rands = [0, 1, 2, 3];
 
 	public static char ToSymbol(this Direction4 dir)
 	{
@@ -691,6 +752,26 @@ public static class Direction4Extensions
 		for (int dn = 0; dn < 4; ++dn) {
 			yield return _delta4Dir[dn];
 		}
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static IEnumerable<Direction4> ForEach4(Random rnd)
+	{
+		for (int i = 0; i < 4; i++) {
+			int p = rnd.Next(0, 4);
+			int q = rnd.Next(0, 4);
+			(_rands[p], _rands[q]) = (_rands[q], _rands[p]);
+		}
+
+		for (int dn = 0; dn < 4; ++dn) {
+			yield return _delta4Dir[_rands[dn]];
+		}
+	}
+
+	public static Direction4 Random(Random rnd)
+	{
+		int p = rnd.Next(0, 4);
+		return _delta4Dir[p];
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
