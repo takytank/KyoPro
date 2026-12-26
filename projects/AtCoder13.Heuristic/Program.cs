@@ -27,6 +27,8 @@ public class Program
 						//$"N={input.N:d2}",
 						$"loop={info.Loop:d8}",
 						$"up={info.Up:d4}",
+						$"e={info.E:d4}",
+						$"t={info.T:d4}",
 						$"score={info.Score:d5}",
 						$"elapsed={info.Elapsed:d4}",
 					};
@@ -47,16 +49,17 @@ public class Program
 		Run(int caseNumber)
 	{
 		var (isLocal, sw, rnd) = HeuristicHelper.Initialize();
-		using var io = HeuristicHelper.CreateIO(@$"D:\kyopro\AtCoder\AHC070\tools\in\", caseNumber);
+		using var io = HeuristicHelper.CreateIO(@$"D:\kyopro\AtCoder\AHC076\tools\in\", caseNumber);
 
 		var input = new Input(io, isLocal);
 		var info = new Information();
 
-		var best = DoPlan0(isLocal, sw, rnd, input, info);
+		var best = DoPlan1(isLocal, sw, rnd, input, info);
 
 		input.Output(best);
 		if (isLocal) {
-			info.Score = best.CalculateScore();
+			(info.Score, info.E) = best.CalculateScore();
+			info.T = best.Ops.Count;
 		}
 
 		info.Elapsed = sw.ElapsedMilliseconds;
@@ -64,9 +67,71 @@ public class Program
 		return (input, info);
 	}
 
-	static State DoPlan0(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	static State DoPlan1(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
 	{
 		var state = new State(isLocal, input);
+
+		int n = input.N;
+		for (int i = 0; i < n; i++) {
+			for (int j = 0; j < n; j++) {
+
+				int backCount = 0;
+				var tempD = Direction4.N;
+				var dsts = new HashSet<(int i, int j)>();
+				foreach (var (a, b) in state.Map[i, j]) {
+					dsts.Add((a, b));
+				}
+
+				foreach (var dir in Direction4Extensions.ForEach4()) {
+					var (iii, jjj) = dir.Move(i, j);
+					if (dsts.Contains((iii, jjj))) {
+						continue;
+					}
+
+					if ((uint)iii < n && (uint)jjj < n) {
+						tempD = dir;
+						break;
+					}
+				}
+
+				while (state.Map[i, j].Count > 0) {
+					var (a, b) = state.Map[i, j].Peek();
+					if (i == a && j == b) {
+						state.Add(i, j, 1, tempD);
+						var (iii, jjj) = tempD.Move(i, j);
+						++backCount;
+						continue;
+					}
+
+					var (ii, jj) = (i, j);
+					while (ii != a) {
+						if (ii > a) {
+							state.Add(ii, jj, 1, Direction4.U);
+							--ii;
+						} else {
+							state.Add(ii, jj, 1, Direction4.D);
+							++ii;
+						}
+					}
+
+					while (jj != b) {
+						if (jj > b) {
+							state.Add(ii, jj, 1, Direction4.L);
+							--jj;
+						} else {
+							state.Add(ii, jj, 1, Direction4.R);
+							++jj;
+						}
+					}
+				}
+
+				if (backCount > 0) {
+					var (iii, jjj) = tempD.Move(i, j);
+					state.Add(iii, jjj, backCount, tempD.Reverse());
+				}
+			}
+		}
+
 
 		return state;
 	}
@@ -77,16 +142,59 @@ public class State
 	private readonly bool _isLocal;
 	private readonly Input _input;
 
+	private readonly Stack<(int a, int b)> _temp = new Stack<(int a, int b)>();
+
+	public List<(int i, int j, int k, Direction4 d)> Ops { get; private set; } = [];
+	public Stack<(int a, int b)>[,] Map { get; private set; }
+
 	public State(bool isLocal, Input input)
 	{
 		_isLocal = isLocal;
 		_input = input;
+
+		int n = input.N;
+		Map = Helper.Array2(n, n, (i, j) => new Stack<(int a, int b)>());
+		for (int i = 0; i < n; i++) {
+			for (int j = 0; j < n; j++) {
+				Map[i, j].Push(input.AB[i, j]);
+			}
+		}
 	}
 
-	public long CalculateScore()
+	public void Add(int i, int j, int k, Direction4 d)
+	{
+		Ops.Add((i, j, k, d));
+
+		for (int kk = 0; kk < k; kk++) {
+			_temp.Push(Map[i, j].Pop());
+		}
+
+		var (ii, jj) = d.Move(i, j);
+		for (int kk = 0; kk < k; kk++) {
+			Map[ii, jj].Push(_temp.Pop());
+		}
+	}
+
+	public (long score, int e) CalculateScore()
 	{
 		long score = 0;
-		return score;
+
+		int e = 0;
+		int n = _input.N;
+		for (int i = 0; i < n; i++) {
+			for (int j = 0; j < n; j++) {
+				foreach (var (a, b) in Map[i, j]) {
+					if (i != a || j != b) {
+						++e;
+					}
+				}
+			}
+		}
+
+		int t = Ops.Count;
+
+		score = (long)Math.Round(1e6 * n * n / ((double)t + (2.0 * n * n * e)));
+		return (score, e);
 	}
 }
 
@@ -98,6 +206,8 @@ public class Information
 	public int Up { get; set; } = 0;
 	public long Elapsed { get; set; } = 0;
 
+	public int E { get; set; } = 0;
+	public int T { get; set; } = 0;
 }
 
 public class Input
@@ -105,14 +215,23 @@ public class Input
 	private readonly IOManager _io;
 	private readonly bool _isLocal;
 
+	public int N { get; }
+	public (int a, int b)[,] AB { get; }
+
 	public Input(IOManager io, bool isLocal)
 	{
 		_io = io;
 		_isLocal = isLocal;
+
+		N = io.Int();
+		AB = io.Repeat<(int a, int b)>(N, N, io => io.Int2());
 	}
 
 	public void Output(State state)
 	{
+		foreach (var (i, j, k, d) in state.Ops) {
+			_io.WriteLine($"{i} {j} {k} {d.ToSymbol()}");
+		}
 	}
 }
 
