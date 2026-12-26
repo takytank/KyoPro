@@ -29,7 +29,7 @@ public class Program
 						$"up={info.Up:d4}",
 						$"e={info.E:d4}",
 						$"t={info.T:d4}",
-						$"score={info.Score:d5}",
+						$"score={info.Score:d7}",
 						$"elapsed={info.Elapsed:d4}",
 					};
 
@@ -54,7 +54,7 @@ public class Program
 		var input = new Input(io, isLocal);
 		var info = new Information();
 
-		var best = DoPlan1(isLocal, sw, rnd, input, info);
+		var best = DoPlan2(isLocal, sw, rnd, input, info);
 
 		input.Output(best);
 		if (isLocal) {
@@ -95,7 +95,7 @@ public class Program
 				}
 
 				while (state.Map[i, j].Count > 0) {
-					var (a, b) = state.Map[i, j].Peek();
+					var (a, b) = state.Map[i, j].Front;
 					if (i == a && j == b) {
 						state.Add(i, j, 1, tempD);
 						var (iii, jjj) = tempD.Move(i, j);
@@ -135,6 +135,154 @@ public class Program
 
 		return state;
 	}
+
+	static State DoPlan2(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	{
+		var state = new State(isLocal, input);
+		int n = input.N;
+
+		var orders = new List<(int ti, int tj)>();
+		for (int tti = 0; tti < n / 2; tti++) {
+			int ti = tti;
+			for (int ttj = 0; ttj < n / 2; ttj++) {
+				int tj = ttj;
+				orders.Add((ti, tj));
+				tj = n - 1 - ttj;
+				orders.Add((ti, tj));
+			}
+
+			ti = n - 1 - tti;
+			for (int ttj = 0; ttj < n / 2; ttj++) {
+				int tj = ttj;
+				orders.Add((ti, tj));
+				tj = n - 1 - ttj;
+				orders.Add((ti, tj));
+			}
+		}
+
+
+		while (true) {
+			var (i, j) = (-1, -1);
+			foreach (var (ti, tj) in orders) {
+				var que = state.Map[ti, tj];
+				for (int k = 0; k < que.Count; k++) {
+					if (que[k].a != ti || que[k].b != tj) {
+						(i, j) = (ti, tj);
+						break;
+					}
+				}
+
+				if (i != -1) {
+					break;
+				}
+			}
+
+			if (i == -1) {
+				break;
+			}
+
+
+			int backCount = 0;
+			var tempD = Direction4.N;
+			var dsts = new HashSet<(int i, int j)>();
+			foreach (var (a, b) in state.Map[i, j]) {
+				dsts.Add((a, b));
+			}
+
+			foreach (var dir in Direction4Extensions.ForEach4()) {
+				var (iii, jjj) = dir.Move(i, j);
+				if (dsts.Contains((iii, jjj))) {
+					continue;
+				}
+
+				if ((uint)iii < n && (uint)jjj < n) {
+					tempD = dir;
+					break;
+				}
+			}
+
+
+			while (state.Map[i, j].Count > 0) {
+				var (a, b) = state.Map[i, j].Front;
+				if (i == a && j == b) {
+					state.Add(i, j, 1, tempD);
+					var (iii, jjj) = tempD.Move(i, j);
+					++backCount;
+					continue;
+				}
+
+				var (ii, jj) = (i, j);
+
+				while (ii != a || jj != b) {
+					var que = state.Map[ii, jj];
+
+					int takeCount = 0;
+					if (ii != a) {
+						if (ii > a) {
+							for (int k = 0; k < que.Count; k++) {
+								if (ii > que[k].a) {
+									++takeCount;
+								} else {
+									break;
+								}
+							}
+
+							state.Add(ii, jj, takeCount, Direction4.U);
+							--ii;
+						} else {
+							for (int k = 0; k < que.Count; k++) {
+								if (ii < que[k].a) {
+									++takeCount;
+								} else {
+									break;
+								}
+							}
+
+							state.Add(ii, jj, takeCount, Direction4.D);
+							++ii;
+						}
+
+						continue;
+					}
+
+					{
+						if (jj > b) {
+							for (int k = 0; k < que.Count; k++) {
+								if (jj > que[k].b) {
+									++takeCount;
+								} else {
+									break;
+								}
+							}
+
+							state.Add(ii, jj, takeCount, Direction4.L);
+							--jj;
+						} else {
+							for (int k = 0; k < que.Count; k++) {
+								if (jj < que[k].b) {
+									++takeCount;
+								} else {
+									break;
+								}
+							}
+
+							state.Add(ii, jj, takeCount, Direction4.R);
+							++jj;
+						}
+					}
+				}
+			}
+
+			if (backCount > 0) {
+				var (iii, jjj) = tempD.Move(i, j);
+				state.Add(iii, jjj, backCount, tempD.Reverse());
+			}
+		}
+
+
+		return state;
+	}
+
 }
 
 public class State
@@ -145,7 +293,7 @@ public class State
 	private readonly Stack<(int a, int b)> _temp = new Stack<(int a, int b)>();
 
 	public List<(int i, int j, int k, Direction4 d)> Ops { get; private set; } = [];
-	public Stack<(int a, int b)>[,] Map { get; private set; }
+	public Deque<(int a, int b)>[,] Map { get; private set; }
 
 	public State(bool isLocal, Input input)
 	{
@@ -153,10 +301,10 @@ public class State
 		_input = input;
 
 		int n = input.N;
-		Map = Helper.Array2(n, n, (i, j) => new Stack<(int a, int b)>());
+		Map = Helper.Array2(n, n, (i, j) => new Deque<(int a, int b)>());
 		for (int i = 0; i < n; i++) {
 			for (int j = 0; j < n; j++) {
-				Map[i, j].Push(input.AB[i, j]);
+				Map[i, j].PushFront(input.AB[i, j]);
 			}
 		}
 	}
@@ -166,12 +314,12 @@ public class State
 		Ops.Add((i, j, k, d));
 
 		for (int kk = 0; kk < k; kk++) {
-			_temp.Push(Map[i, j].Pop());
+			_temp.Push(Map[i, j].PopFront());
 		}
 
 		var (ii, jj) = d.Move(i, j);
 		for (int kk = 0; kk < k; kk++) {
-			Map[ii, jj].Push(_temp.Pop());
+			Map[ii, jj].PushFront(_temp.Pop());
 		}
 	}
 
@@ -237,6 +385,204 @@ public class Input
 
 // 以下は共通ライブラリー。 https://github.com/takytank/KyoProLib
 // 明示的な指示があるまで変更してはいけない。
+
+public class Deque<T> : IEnumerable<T>
+{
+	/// <summary>リングバッファのサイズ</summary>
+	private int _capacity;
+	/// <summary>両端キューの実体であるリングバッファ</summary>
+	private T[] _ringBuffer;
+	/// <summary>キューの先頭のインデックス</summary>
+	/// <remarks>
+	/// キューに格納されている要素を閉区間[front, back]の範囲で持つ。
+	/// 閉区間のため、中身が空のときはbackがfront-1の位置にある。
+	/// </remarks>
+	private int _front;
+	/// <summary>キューの末尾のインデックス</summary>
+	private int _back;
+
+	/// <summary>格納されている要素数</summary>
+	public int Count { get; private set; } = 0;
+	/// <summary>キューの先頭の要素</summary>
+	public T Front => _ringBuffer[_front];
+	/// <summary>キューの末尾の要素</summary>
+	public T Back => _ringBuffer[_back];
+
+	/// <summary>ランダムアクセス</summary>
+	/// <remarks>
+	/// 範囲チェックは省いてあるので注意。
+	/// </remarks>
+	public T this[int index]
+	{
+		get
+		{
+			index += _front;
+			// バッファの終端を超えた場合は先頭に戻る
+			return _ringBuffer[index < _capacity ? index : index - _capacity];
+		}
+	}
+
+	/// <summary>既定のサイズでインスタンスを生成</summary>
+	public Deque() : this(1024) { }
+	/// <summary>
+	/// 指定したサイズでインスタンスを生成
+	/// </summary>
+	/// <param name="capacity">リングバッファのサイズ</param>
+	public Deque(int capacity)
+	{
+		if (capacity <= 0) {
+			capacity = 1024;
+		}
+
+		_capacity = capacity;
+		_ringBuffer = new T[capacity];
+		Clear();
+	}
+
+	/// <summary>
+	/// キューの中身を空にする O(1)
+	/// </summary>
+	public void Clear()
+	{
+		_front = 0;
+		_back = _capacity - 1;
+		Count = 0;
+		// バッファのクリアはしない。
+		// 再度バッファにアクセスされる際には新しい値に上書きされるので問題無い。
+	}
+
+	/// <summary>
+	/// キューの先頭に要素を追加する amortized O(1)
+	/// </summary>
+	/// <param name="item">追加する要素</param>
+	public void PushFront(T item)
+	{
+		// リングバッファが一杯の場合、バッファサイズを倍に拡張する。
+		// この部分がならしO(1)。
+		if (Count == _capacity) {
+			Extend(_capacity * 2);
+		}
+
+		// 要素が格納されている区間を前方向に拡張。
+		// バッファの先頭を超えた場合は末尾に追加する。
+		--_front;
+		if (_front < 0) {
+			_front += _capacity;
+		}
+
+		++Count;
+		_ringBuffer[_front] = item;
+	}
+
+	/// <summary>
+	/// キューの末尾に要素を追加する amortized O(1)
+	/// </summary>
+	/// <param name="item">追加する要素</param>
+	public void PushBack(T item)
+	{
+		// リングバッファが一杯の場合、バッファサイズを倍に拡張する。
+		// この部分がならしO(1)。
+		if (Count == _capacity) {
+			Extend(_capacity * 2);
+		}
+
+		// 要素が格納されている区間を後ろ方向に拡張。
+		// バッファの末尾を超えた場合は先頭に追加する。
+		++_back;
+		if (_back >= _capacity) {
+			_back -= _capacity;
+		}
+
+		++Count;
+		_ringBuffer[_back] = item;
+	}
+
+	/// <summary>
+	/// キューの先頭から要素を取り出す O(1)
+	/// </summary>
+	/// <returns>取り出した要素</returns>
+	public T PopFront()
+	{
+		if (Count == 0) {
+			// 例外を投げるべき？
+			return default(T);
+		}
+
+		T ret = _ringBuffer[_front];
+		--Count;
+		// 要素が格納されている区間の先頭を縮小。
+		// バッファの末尾を超えた場合は先頭を指すようにする。
+		++_front;
+		if (_front >= _capacity) {
+			_front -= _capacity;
+		}
+
+		return ret;
+	}
+
+	/// <summary>
+	/// キューの末尾から要素を取り出す O(1)
+	/// </summary>
+	/// <returns>取り出した要素</returns>
+	public T PopBack()
+	{
+		if (Count == 0) {
+			// 例外を投げるべき？
+			return default(T);
+		}
+
+		T ret = _ringBuffer[_back];
+		--Count;
+		// 要素が格納されている区間の末尾を縮小。
+		// バッファの先頭を超えた場合は末尾を指すようにする。
+		--_back;
+		if (_back < 0) {
+			_back += _capacity;
+		}
+
+		return ret;
+	}
+
+	/// <summary>
+	/// バッファサイズを倍に拡張
+	/// </summary>
+	/// <remarks>
+	/// この処理自体はO(N)かかるのであるが、
+	/// 呼ばれるタイイングがサイズNのバッファーが埋まったときなので、
+	/// 実際に使われるケースでの計算量はならしO(1)となる。
+	/// </remarks>
+	/// <param name="newSize">拡張後のサイズ</param>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private void Extend(int newSize)
+	{
+		var newBuffer = new T[newSize];
+		if (Count > 0) {
+			if (_front <= _back) {
+				// ここにくるのは実質frontが0でbackが^1のときだけ。
+				Array.Copy(_ringBuffer, _front, newBuffer, 0, Count);
+			} else {
+				// [front, 末尾] と [先頭, back] の2回に分けてコピーする必要がある。
+				int prevLength = _ringBuffer.Length - _front;
+				Array.Copy(_ringBuffer, _front, newBuffer, 0, prevLength);
+				Array.Copy(_ringBuffer, 0, newBuffer, prevLength, _back + 1);
+			}
+		}
+
+		_ringBuffer = newBuffer;
+		_capacity = newSize;
+		_front = 0;
+		_back = Count - 1;
+	}
+
+	public IEnumerator<T> GetEnumerator()
+	{
+		for (int i = 0; i < Count; i++) {
+			yield return this[i];
+		}
+	}
+
+	IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
 
 [Flags]
 public enum Direction4
