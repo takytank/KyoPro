@@ -27,8 +27,9 @@ public class Program
 						//$"N={input.N:d2}",
 						$"loop={info.Loop:d8}",
 						$"up={info.Up:d4}",
-						$"e={info.E:d4}",
-						$"t={info.T:d4}",
+						$"P={info.P:d2}",
+						$"E={info.E:d4}",
+						$"T={info.T:d4}",
 						$"score={info.Score:d7}",
 						$"elapsed={info.Elapsed:d4}",
 					};
@@ -54,7 +55,36 @@ public class Program
 		var input = new Input(io, isLocal);
 		var info = new Information();
 
-		var best = DoPlan3(isLocal, sw, rnd, input, info);
+		var best = DoPlan5(isLocal, sw, rnd, input, info);
+		info.P = 5;
+		long bestScore = best.CalculateScore().score;
+
+		int limit = 1900;
+		while (sw.ElapsedMilliseconds < limit) {
+			++info.Loop;
+
+			{
+				var temp = DoPlan5(isLocal, sw, rnd, input, info);
+				long tempScore = temp.CalculateScore().score;
+				if (tempScore > bestScore) {
+					best = temp;
+					bestScore = tempScore;
+					info.P = 5;
+					++info.Up;
+				}
+			}
+
+			{
+				var temp = DoPlan6(isLocal, sw, rnd, input, info);
+				long tempScore = temp.CalculateScore().score;
+				if (tempScore > bestScore) {
+					best = temp;
+					bestScore = tempScore;
+					info.P = 6;
+					++info.Up;
+				}
+			}
+		}
 
 		input.Output(best);
 		if (isLocal) {
@@ -75,7 +105,7 @@ public class Program
 		var orders = CreateOrder1(input);
 
 		while (true) {
-			var (i, j) = FindTarget(state, orders);
+			var (i, j) = FindTarget2(state, orders);
 			if (i == -1) {
 				break;
 			}
@@ -110,6 +140,54 @@ public class Program
 			}
 		}
 
+		return state;
+	}
+
+	static State DoPlan4(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	{
+		var state = new State(isLocal, input);
+		int n = input.N;
+
+		var orders = CreateOrder1(input);
+
+		while (true) {
+			var (i, j) = FindTarget2(state, orders);
+			if (i == -1) {
+				break;
+			}
+
+			var tempD = FindAvoidDirection(state, i, j, n);
+			int backCount = 0;
+			while (state.Map[i, j].Count > 0) {
+				var (a, b) = state.Map[i, j].Front;
+				if (i == a && j == b) {
+					state.Move(i, j, 1, tempD);
+					++backCount;
+					continue;
+				}
+
+				var (ii, jj) = (i, j);
+
+				while (ii != a || jj != b) {
+					var (ni, nj, nni, nnj) = FindNextNext(ii, jj, a, b);
+					PushNeighborhood(state, n, ii, jj, ni, nj, nni, nnj);
+
+					if (ii != ni) {
+						MoveYGreedy1(state, ref ii, jj, a, b);
+						continue;
+					}
+
+					{
+						MoveXGreedy1(state, ii, ref jj, a, b);
+					}
+				}
+			}
+
+			if (backCount > 0) {
+				var (iii, jjj) = tempD.Move(i, j);
+				state.Move(iii, jjj, backCount, tempD.Reverse());
+			}
+		}
 
 		return state;
 	}
@@ -161,6 +239,146 @@ public class Program
 					MoveYGreedy1(state, ref ii, jj, a, b);
 					continue;
 				} else if (jj != b) {
+					MoveXGreedy1(state, ii, ref jj, a, b);
+				}
+			}
+
+			if (backCount > 0) {
+				var (iii, jjj) = tempD.Move(i, j);
+				state.Move(iii, jjj, backCount, tempD.Reverse());
+			}
+		}
+
+
+		return state;
+	}
+
+	static State DoPlan5(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	{
+		var state = new State(isLocal, input);
+		int n = input.N;
+
+		var orders = CreateOrder1(input);
+
+		int limit = 2 * n * n * n;
+		while (state.Ops.Count < limit) {
+
+			var (i, j) = FindTarget2(state, orders);
+			if (i == -1) {
+				break;
+			}
+
+			var tempD = FindAvoidDirection(rnd, state, i, j, n);
+			int backCount = 0;
+			while (state.Map[i, j].Count > 0) {
+				bool should = false;
+				foreach (var (aa, bb) in state.Map[i, j]) {
+					if (aa != i || bb != j) {
+						should = true;
+						break;
+					}
+				}
+
+				if (should == false) {
+					break;
+				}
+
+				var (a, b) = state.Map[i, j].Front;
+				if (i == a && j == b) {
+					if (tempD != Direction4.N) {
+						state.Move(i, j, 1, tempD);
+						++backCount;
+					} else {
+						while (true) {
+							var td = Direction4Extensions.Random(rnd);
+							var (tti, ttj) = td.Move(i, j);
+							if ((uint)tti < n && (uint)ttj < n) {
+								state.Move(i, j, 1, td);
+								break;
+							}
+						}
+					}
+
+					continue;
+				}
+
+				var (ii, jj) = (i, j);
+				var (ni, nj, nni, nnj) = FindNextNext(ii, jj, a, b);
+				PushNeighborhood(state, n, ii, jj, ni, nj, nni, nnj);
+
+				if (ii != ni) {
+					MoveYGreedy1(state, ref ii, jj, a, b);
+				} else if (jj != nj) {
+					MoveXGreedy1(state, ii, ref jj, a, b);
+				}
+			}
+
+			if (backCount > 0) {
+				var (iii, jjj) = tempD.Move(i, j);
+				state.Move(iii, jjj, backCount, tempD.Reverse());
+			}
+		}
+
+
+		return state;
+	}
+
+	static State DoPlan6(bool isLocal, Stopwatch sw, Random rnd, Input input, Information info)
+	{
+		var state = new State(isLocal, input);
+		int n = input.N;
+
+		var orders = CreateOrder1(input);
+
+		int limit = 2 * n * n * n;
+		while (state.Ops.Count < limit) {
+
+			var (i, j) = FindTarget2(state, orders);
+			if (i == -1) {
+				break;
+			}
+
+			var tempD = FindAvoidDirection(rnd, state, i, j, n);
+			int backCount = 0;
+			while (state.Map[i, j].Count > 0) {
+				bool should = false;
+				foreach (var (aa, bb) in state.Map[i, j]) {
+					if (aa != i || bb != j) {
+						should = true;
+						break;
+					}
+				}
+
+				if (should == false) {
+					break;
+				}
+
+				var (a, b) = state.Map[i, j].Front;
+				if (i == a && j == b) {
+					if (tempD != Direction4.N) {
+						state.Move(i, j, 1, tempD);
+						++backCount;
+					} else {
+						while (true) {
+							var td = Direction4Extensions.Random(rnd);
+							var (tti, ttj) = td.Move(i, j);
+							if ((uint)tti < n && (uint)ttj < n) {
+								state.Move(i, j, 1, td);
+								break;
+							}
+						}
+					}
+
+					continue;
+				}
+
+				var (ii, jj) = (i, j);
+				var (ni, nj, nni, nnj) = FindNextNext2(ii, jj, a, b);
+				PushNeighborhood(state, n, ii, jj, ni, nj, nni, nnj);
+
+				if (ii != ni) {
+					MoveYGreedy1(state, ref ii, jj, a, b);
+				} else if (jj != nj) {
 					MoveXGreedy1(state, ii, ref jj, a, b);
 				}
 			}
@@ -286,6 +504,63 @@ public class Program
 		return tempD;
 	}
 
+	static (int ni, int nj) FindNext(int i, int j, int a, int b)
+	{
+		if (i != a) {
+			if (i > a) {
+				return (i - 1, j);
+			} else {
+				return (i + 1, j);
+			}
+		} else {
+			if (j > b) {
+				return (i, j - 1);
+			} else {
+				return (i, j + 1);
+			}
+		}
+	}
+
+	static (int ni, int nj, int nni, int nnj) FindNextNext(int i, int j, int a, int b)
+	{
+		var (ni, nj) = FindNext(i, j, a, b);
+		if ((ni, nj) == (a, b)) {
+			return (ni, nj, -1, -1);
+		}
+
+		var (nni, nnj) = FindNext(ni, nj, a, b);
+		return (ni, nj, nni, nnj);
+	}
+
+	static (int ni, int nj) FindNext2(int i, int j, int a, int b)
+	{
+		if (i != a && Math.Abs(i - a) >= Math.Abs(j - b)) {
+			if (i > a) {
+				return (i - 1, j);
+			} else {
+				return (i + 1, j);
+			}
+		} else {
+			if (j > b) {
+				return (i, j - 1);
+			} else {
+				return (i, j + 1);
+			}
+		}
+	}
+
+	static (int ni, int nj, int nni, int nnj) FindNextNext2(int i, int j, int a, int b)
+	{
+		var (ni, nj) = FindNext2(i, j, a, b);
+		if ((ni, nj) == (a, b)) {
+			return (ni, nj, -1, -1);
+		}
+
+		var (nni, nnj) = FindNext2(ni, nj, a, b);
+		return (ni, nj, nni, nnj);
+	}
+
+
 	static void MoveYGreedy1(State state, ref int ii, int jj, int a, int b)
 	{
 		int takeCount = 0;
@@ -341,6 +616,39 @@ public class Program
 
 			state.Move(ii, jj, takeCount, Direction4.R);
 			++jj;
+		}
+	}
+
+	static void PushNeighborhood(State state, int n, int ii, int jj, int ni, int nj, int nni, int nnj)
+	{
+		if (nni != -1) {
+			foreach (var dir in Direction4Extensions.ForEach4()) {
+				var (ki, kj) = dir.Move(ni, nj);
+				if ((ki, kj) == (nni, nnj) || (ki, kj) == (ii, jj)) {
+					continue;
+				}
+
+				if ((uint)ki >= n || (uint)kj >= n) {
+					continue;
+				}
+
+				int count = 0;
+				var que = state.Map[ki, kj];
+				for (int k = 0; k < que.Count; k++) {
+					var (ka, kb) = que[k];
+					int sd = Math.Abs(ka - ki) + Math.Abs(kb - kj);
+					int td = Math.Abs(ka - nni) + Math.Abs(kb - nnj);
+					if (td <= sd) {
+						++count;
+					} else {
+						break;
+					}
+				}
+
+				if (count > 0) {
+					state.Move(ki, kj, count, dir.Reverse());
+				}
+			}
 		}
 	}
 }
@@ -414,6 +722,7 @@ public class Information
 	public int Up { get; set; } = 0;
 	public long Elapsed { get; set; } = 0;
 
+	public int P { get; set; } = 0;
 	public int E { get; set; } = 0;
 	public int T { get; set; } = 0;
 }
